@@ -369,7 +369,8 @@ func clock(_ sec:Double)->String {
     }
     func beginAudio(_ u:URL,_ id:Int){
         currentURL=u
-        let item=AVPlayerItem(url:u)
+        let asset=AVURLAsset(url:u,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+        let item=AVPlayerItem(asset:asset)
         player.replaceCurrentItem(with:item)
         player.volume=Float(volume)
         endToken=NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main){[weak self] _ in
@@ -469,7 +470,8 @@ func clock(_ sec:Double)->String {
                 try Task.checkCancellation()
                 guard playID==id, let nextURL=r.url.flatMap(URL.init), nextURL.scheme=="https" else{return}
                 let nextLevel=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
-                let standby=AVPlayer(playerItem:AVPlayerItem(url:nextURL))
+                let nextAsset=AVURLAsset(url:nextURL,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+                let standby=AVPlayer(playerItem:AVPlayerItem(asset:nextAsset))
                 standby.automaticallyWaitsToMinimizeStalling=false
                 standby.volume=0
                 self.standbyPlayer=standby
@@ -564,8 +566,18 @@ func clock(_ sec:Double)->String {
         guard playing,let t=current else{return}
         if !isApple && player.currentItem?.status == .failed{stop();notify("播放失败，请重试、切换音质或检查平台权益");return}
         let pos=isApple ? apple.playbackTime : player.currentTime().seconds
-        if !isApple,let d=player.currentItem?.duration.seconds,d.isFinite,d>0{duration=d}
-        if pos.isFinite{time=pos}
+        if !isApple,let item=player.currentItem{
+            var best=0.0
+            let d=item.duration.seconds
+            if d.isFinite,d>0{best=max(best,d)}
+            if let range=item.seekableTimeRanges.last?.timeRangeValue{
+                let end=CMTimeRangeGetEnd(range).seconds
+                if end.isFinite,end>0{best=max(best,end)}
+            }
+            if best>0{duration=max(best,pos.isFinite ? pos:0)}
+            else if pos.isFinite,pos>duration{duration=pos}
+        }
+        if pos.isFinite{time=min(pos,duration>0 ? duration:pos)}
         if !started && pos>0 {
             started=true
             recent=Array(([t]+recent.filter{$0.key != t.key}).prefix(150))
