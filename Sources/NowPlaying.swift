@@ -26,7 +26,7 @@ struct TurntableView:View {
                         .frame(width:size + 18, height:size + 18)
                         .overlay(Circle().stroke(Color.white.opacity(0.10), lineWidth:1))
 
-                    // Spinning black vinyl + grooves + center album label
+                    // Spinning black vinyl + grooves + center album label (cached as one GPU texture)
                     ZStack {
                         Circle()
                             .fill(
@@ -35,26 +35,24 @@ struct TurntableView:View {
                                     center:.center, startRadius:size * 0.22, endRadius:size * 0.5
                                 )
                             )
-                        // Fine concentric vinyl grooves
-                        ForEach(0..<14, id:\.self) { i in
+                        ForEach(0..<10, id:\.self) { i in
                             Circle()
                                 .stroke(Color.white.opacity(i % 3 == 0 ? 0.09 : 0.035), lineWidth:0.6)
-                                .padding(size * (0.04 + 0.017 * CGFloat(i)))
+                                .padding(size * (0.05 + 0.023 * CGFloat(i)))
                         }
-                        // Circular album cover in center
                         Cover(url:coverURL, radius:size * 0.30)
                             .frame(width:size * 0.60, height:size * 0.60)
                             .clipShape(Circle())
                             .overlay(Circle().stroke(Color.black.opacity(0.7), lineWidth:4))
                             .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth:0.8))
 
-                        // Center spindle hole
                         Circle()
                             .fill(Color(white:0.12))
                             .frame(width:16, height:16)
                             .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth:1.2))
                     }
                     .frame(width:size, height:size)
+                    .drawingGroup()
                     .rotationEffect(.degrees(angle))
 
                     // Stationary realistic vinyl light reflection sheen
@@ -212,8 +210,8 @@ struct NowPlayingView:View {
         return idx
     }
 
-    private var activeIndex:Int { indexAt(lib.time + 0.14) }
-    private var scrollIndex:Int { max(0, indexAt(lib.time + 0.50)) }
+    private var activeIndex:Int { indexAt(lib.time + 0.28) }
+    private var scrollIndex:Int { max(0, activeIndex) }
 
     var body:some View {
         VStack(spacing:0) {
@@ -280,6 +278,7 @@ struct NowPlayingView:View {
             )
         }
         .clipped()
+        .drawingGroup()
     }
 
     private var topBar:some View {
@@ -491,8 +490,8 @@ struct NowPlayingView:View {
                             if !vals.isEmpty { lineMidY = vals }
                         }
                         .offset(y:currentY)
-                        .animation(manualBrowsing ? nil : .spring(response:0.72, dampingFraction:0.88), value:scrollIndex)
-                        .animation(.spring(response:0.65, dampingFraction:0.88), value:manualBrowsing)
+                        .animation(manualBrowsing ? nil : .spring(response:0.58, dampingFraction:0.88), value:scrollIndex)
+                        .animation(.spring(response:0.55, dampingFraction:0.88), value:manualBrowsing)
                     }
                     .frame(width:geo.size.width, height:geo.size.height, alignment:.top)
                     .clipped()
