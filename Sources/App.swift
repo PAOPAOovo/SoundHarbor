@@ -20,7 +20,7 @@ import AppKit
                     if lib.catalog.check {await smoke(lib)}
                     #endif
                 }
-                .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){ _ in lib.stop();lib.appleWeb.stop();lib.catalog.stop() }
+                .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){ _ in lib.stop();lib.appleWeb.stop();lib.biliWeb.stop();lib.catalog.stop() }
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)

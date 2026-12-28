@@ -200,6 +200,15 @@ struct PageHeading:View{
                     .foregroundStyle(primaryInk)
             }
             Spacer()
+            if lib.filter == .bilibili {
+                Picker("B站模式",selection:$lib.biliVideoMode){
+                    Label("音频听歌",systemImage:"headphones").tag(false)
+                    Label("视频 MV",systemImage:"play.tv").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width:210)
+            }
             if lib.filter == .apple && !AppleCatalog.enabled {
                 Button{lib.openApple()}label:{Label("打开官方播放器",systemImage:"globe")}.buttonStyle(ActionStyle(strong:true))
             }else if let s=lib.filter,lib.accounts[s]==nil{
@@ -292,6 +301,10 @@ struct SongRow:View{
         .animation(.easeOut(duration:0.12),value:hover)
         .contextMenu{
             if browse{Button("打开 Apple 官方播放器"){lib.openApple(AppleWeb.target(t))}}
+            if t.source == .bilibili {
+                Button("以视频 / MV 模式观看"){lib.openBiliVideo(t)}
+                Button("仅播放音频（听歌模式）"){lib.playAudioOnly(t,lib.tracks)}
+            }
             Button("搜索其他版本"){lib.go(.search(t.title+" "+t.artist))}
             Button("搜索 "+t.artist){lib.go(.search(t.artist))}
             Button(liked ? "取消喜欢":"加入喜欢"){lib.toggleLike(t)}
@@ -668,19 +681,25 @@ struct Feed:View {
                             }.buttonStyle(ActionStyle(strong:true))
                         }
                     }.padding(.bottom,10)
-                    HStack(spacing:13){
-                        Text("歌曲 / 歌手").frame(maxWidth:.infinity,alignment:.leading).padding(.leading,57)
-                        Text("专辑").frame(maxWidth:.infinity,alignment:.leading)
-                        Text("平台").frame(width:106,alignment:.leading)
-                        Text("时长").frame(width:44,alignment:.trailing)
-                        Spacer().frame(width:100)
-                    }
-                    .font(.system(size:11.5,weight:.medium))
-                    .foregroundStyle(secondaryInk)
-                    .padding(.horizontal,12).padding(.bottom,6)
-                    Rectangle().fill(hairline).frame(height:1).padding(.bottom,6)
-                    LazyVStack(spacing:3){
-                        ForEach(tracks,id:\.key){t in SongRow(t:t)}
+                    if lib.filter == .bilibili && lib.biliVideoMode {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:228,maximum:290),spacing:16,alignment:.top)],alignment:.leading,spacing:18){
+                            ForEach(tracks,id:\.key){t in BiliVideoCard(track:t)}
+                        }
+                    }else{
+                        HStack(spacing:13){
+                            Text("歌曲 / 歌手").frame(maxWidth:.infinity,alignment:.leading).padding(.leading,57)
+                            Text("专辑").frame(maxWidth:.infinity,alignment:.leading)
+                            Text("平台").frame(width:106,alignment:.leading)
+                            Text("时长").frame(width:44,alignment:.trailing)
+                            Spacer().frame(width:100)
+                        }
+                        .font(.system(size:11.5,weight:.medium))
+                        .foregroundStyle(secondaryInk)
+                        .padding(.horizontal,12).padding(.bottom,6)
+                        Rectangle().fill(hairline).frame(height:1).padding(.bottom,6)
+                        LazyVStack(spacing:3){
+                            ForEach(tracks,id:\.key){t in SongRow(t:t)}
+                        }
                     }
                     if lib.more && lib.loaders.isEmpty {
                         Button("加载更多"){lib.refresh(append:true)}.buttonStyle(ActionStyle()).frame(maxWidth:.infinity).padding(.top,20)
@@ -859,6 +878,8 @@ struct Root:View{
                 Rectangle().fill(hairline).frame(width:1)
                 if lib.page == .appleWeb{
                     ApplePlayerPage(web:lib.appleWeb).background(mainBG)
+                }else if case .biliVideo(let t)=lib.page{
+                    BiliVideoPage(web:lib.biliWeb,track:t).background(mainBG)
                 }else{
                     VStack(spacing:0){
                         Header()
@@ -868,7 +889,9 @@ struct Root:View{
                     }.background(mainBG)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            if lib.page != .appleWeb{
+            if lib.page != .appleWeb, case .biliVideo = lib.page {
+                EmptyView()
+            } else if lib.page != .appleWeb {
                 Rectangle().fill(hairline).frame(height:1)
                 PlayerBar()
             }

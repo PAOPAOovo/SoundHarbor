@@ -11,11 +11,12 @@ struct LocalPlaylist:Codable,Identifiable,Hashable {
     var asMix:Mix {Mix(id:"local:\(id)",source:.netease,name:name,cover:cover)}
 }
 enum Page:Equatable {
-    case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),artist(Artist),appleWeb
+    case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),artist(Artist),appleWeb,biliVideo(Track)
     var title:String {
         switch self {
         case .home:return "发现音乐"
         case .appleWeb:return "Apple Music 网页播放器"
+        case let .biliVideo(t):return t.title
         case let .search(q):return "“\(q)” 的搜索结果"
         case .likes:return "我喜欢的"
         case .recent:return "最近播放"
@@ -55,6 +56,8 @@ func clock(_ sec:Double)->String {
 @MainActor final class Library:ObservableObject {
     let catalog=Catalog()
     let appleWeb=AppleWeb()
+    let biliWeb=BiliWeb()
+    @Published var biliVideoMode=false {didSet{prefs.set(biliVideoMode,forKey:"bili-video-mode")}}
     @Published var showSettings=false
     @Published var showNowPlaying=false
     @Published var lyrics=[LyricLine]()
@@ -63,8 +66,15 @@ func clock(_ sec:Double)->String {
     private var lyricsTask:Task<Void,Never>?
     func openApple(_ url:URL?=nil){
         if playing || preparing{toggle()}
+        biliWeb.pause()
         appleWeb.open(url)
         if page != .appleWeb{go(.appleWeb)}
+    }
+    func openBiliVideo(_ t:Track){
+        if playing || preparing{toggle()}
+        appleWeb.pause()
+        biliWeb.open(t)
+        go(.biliVideo(t))
     }
     @Published var huaweiEnabled=false
     @Published var huaweiBusy=false
@@ -216,6 +226,7 @@ func clock(_ sec:Double)->String {
             if prefs.object(forKey:"syncHistory") != nil {syncHistory=prefs.bool(forKey:"syncHistory")}
             kuwoEnabled=prefs.bool(forKey:"kuwo-v1")
             appleWebEnabled=prefs.bool(forKey:"apple-web-v1")
+            biliVideoMode=prefs.bool(forKey:"bili-video-mode")
             volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
         }
         player.volume=Float(volume)
@@ -419,16 +430,23 @@ func clock(_ sec:Double)->String {
         play(t,tracks)
     }
     func play(_ t:Track,_ list:[Track]){
+        if t.source == .bilibili && biliVideoMode {
+            openBiliVideo(t);return
+        }
+        playAudioOnly(t,list)
+    }
+    func playAudioOnly(_ t:Track,_ list:[Track]){
         if t.source == .apple && !AppleCatalog.enabled{
             openApple(AppleWeb.target(t));return
         }
         guard isReady(t.source) else{
             if t.source == .huawei && huaweiBusy {return}
-            if t.source == .kuwo {kuwoEnabled=true;play(t,list);return}
+            if t.source == .kuwo {kuwoEnabled=true;playAudioOnly(t,list);return}
             if t.source != .apple {pendingPlay=(t,list);login(t.source)}else{login(t.source)}
             return
         }
         appleWeb.pause()
+        biliWeb.pause()
         let shouldQuickFade = mixMode != .off && playing && !isApple && current != nil
         stop(quickFade:shouldQuickFade)
         let id=playID
