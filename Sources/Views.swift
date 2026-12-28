@@ -114,7 +114,7 @@ struct Header:View {
             IconButton("chevron.left","后退"){lib.back()}.disabled(lib.previous.isEmpty).keyboardShortcut("[",modifiers:.command)
             HStack(spacing:8){
                 Image(systemName:"magnifyingglass").font(.system(size:13,weight:.medium)).foregroundStyle(typing ? accentInk:secondaryInk)
-                TextField((lib.page == .home || lib.page.op=="search") ? (lib.filter.map{"搜索"+$0.name+"…"} ?? "搜索歌曲、歌手或专辑…"):"搜索歌曲、歌手或专辑…",text:$lib.query)
+                TextField((lib.page == .home || lib.page.op=="search") ? (lib.filter.map{"搜索"+$0.name+"…"} ?? "搜索歌曲、歌手或歌单…"):"搜索歌曲、歌手或歌单…",text:$lib.query)
                     .textFieldStyle(.plain)
                     .font(.system(size:13.5))
                     .focused($typing)
@@ -325,18 +325,50 @@ struct MixCard:View{
 struct Feed:View {
     @EnvironmentObject var lib:Library
     @State private var mixStart=0
+    @State private var localFilter=""
     var home:Bool{lib.page == .home}
+    var canLocalFilter:Bool{
+        switch lib.page {
+        case .list,.mine,.likes,.recent:return true
+        default:return false
+        }
+    }
     var locked:Bool{
         (lib.page == .daily && !lib.connected.contains(where:{$0.qr})) ||
         (lib.page == .mine && !lib.connected.contains(where:{$0.qr || $0 == .huawei}))
     }
     var body:some View {
-        let tracks=lib.tracks,mixes=lib.mixes
+        let q=localFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        let rawTracks=lib.tracks, rawMixes=lib.mixes
+        let tracks = (!q.isEmpty && canLocalFilter && lib.page != .mine) ? rawTracks.filter{
+            $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || ($0.album?.lowercased().contains(q) ?? false)
+        } : rawTracks
+        let mixes = (!q.isEmpty && lib.page == .mine) ? rawMixes.filter{
+            $0.name.lowercased().contains(q) || $0.source.name.lowercased().contains(q)
+        } : rawMixes
         LazyVStack(alignment:.leading,spacing:0){
             if lib.huaweiHome{HuaweiHub().padding(.bottom,22)}
             else if home{PageHeading().padding(.bottom,22)}
             else if lib.page != .accounts{
-                Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2).padding(.bottom,16)
+                HStack(spacing:14){
+                    Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2)
+                    Spacer()
+                    if canLocalFilter && (!rawTracks.isEmpty || !rawMixes.isEmpty){
+                        HStack(spacing:7){
+                            Image(systemName:"line.3.horizontal.decrease.circle").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                            TextField(lib.page == .mine ? "筛选歌单…":"在列表内搜索歌曲…",text:$localFilter)
+                                .textFieldStyle(.plain)
+                                .font(.system(size:12.5))
+                                .frame(width:168)
+                            if !localFilter.isEmpty{
+                                Button{localFilter=""}label:{Image(systemName:"xmark.circle.fill").font(.system(size:12)).foregroundStyle(secondaryInk)}.buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal,11).frame(height:30)
+                        .background(cardBG,in:Capsule())
+                        .overlay(Capsule().stroke(hairline,lineWidth:1))
+                    }
+                }.padding(.bottom,16)
             }
             if lib.needsPlugin{if !lib.huaweiHome{HuaweiHub()}}
             else if lib.page == .accounts{AccountPage()}
@@ -371,6 +403,16 @@ struct Feed:View {
                                     .font(.system(size:12.5,weight:.medium))
                                     .foregroundStyle(secondaryInk)
                             }.buttonStyle(.plain)
+                        }.padding(.bottom,12)
+                    }else if lib.page.op=="search"{
+                        HStack(spacing:10){
+                            Text("相关歌单").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                            Text("\(mixes.count) 个")
+                                .font(.system(size:12,weight:.medium))
+                                .foregroundStyle(secondaryInk)
+                                .padding(.horizontal,8).padding(.vertical,3)
+                                .background(Color.primary.opacity(0.055),in:Capsule())
+                            Spacer()
                         }.padding(.bottom,12)
                     }
                     let shown=home ? (0..<min(5,mixes.count)).map{mixes[($0+mixStart)%mixes.count]} : mixes

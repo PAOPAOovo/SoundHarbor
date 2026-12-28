@@ -108,6 +108,13 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
  }
  case 'search':{
    if(!arg.trim()||arg.length>180)return fail('请输入较短的歌名或歌手名')
+   if(offset===0){
+     const [data,pl]=await Promise.all([
+       p.search(arg,'song',0,30),
+       p.search(arg,'playlist',0,10).catch(()=>({items:[]}))
+     ])
+     return {...resultTracks(data.items),playlists:resultPlaylists(pl.items||[]).slice(0,10),more:data.hasMore}
+   }
    const data=await p.search(arg,'song',offset,30)
    return {...resultTracks(data.items),more:data.hasMore}
  }

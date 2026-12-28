@@ -274,6 +274,7 @@ func clock(_ sec:Double)->String {
                     if append {
                         let old=results[s]?.tracks ?? []
                         r.tracks=unique(old+(r.tracks ?? []),\.key)
+                        if r.playlists == nil { r.playlists = results[s]?.playlists }
                         if old.count==r.tracks?.count {r.more=false}
                     }
                     results[s]=r;offsets[s]=offset;errors[s]=nil
