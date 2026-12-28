@@ -205,8 +205,14 @@ struct PreferencesPanel:View{
             Divider()
             HStack{
                 Vinyl(size:24)
-                Text("声屿 "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).font(.system(size:13,weight:.medium))
+                Text("声屿 v"+AppUpdater.currentVersion).font(.system(size:13,weight:.medium))
                 Spacer()
+                Button(lib.checkingUpdate ? "正在检查…":"检查更新"){
+                    Task{
+                        await lib.checkForUpdates(manual:true)
+                        if lib.availableUpdate != nil { dismiss() }
+                    }
+                }.buttonStyle(ActionStyle()).disabled(lib.checkingUpdate)
                 Button("完成"){dismiss()}.buttonStyle(ActionStyle(strong:true)).keyboardShortcut(.defaultAction)
             }
         }.padding(26).frame(width:500).background(mainBG)

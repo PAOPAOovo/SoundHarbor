@@ -157,6 +157,18 @@ struct Header:View {
             Button(""){typing=true}.keyboardShortcut("f",modifiers:.command).frame(width:0,height:0).opacity(0)
             Spacer()
             if !lib.loaders.isEmpty{ProgressView().controlSize(.small).padding(.trailing,2)}
+            if let upd=lib.availableUpdate {
+                Button{lib.showUpdateSheet=true}label:{
+                    HStack(spacing:5){
+                        Image(systemName:"sparkles").font(.system(size:11,weight:.semibold))
+                        Text("新版本 v\(upd.version)").font(.system(size:12,weight:.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal,11).frame(height:30)
+                    .background(LinearGradient(colors:[accentInk,recordLabel],startPoint:.leading,endPoint:.trailing),in:Capsule())
+                    .shadow(color:accentInk.opacity(0.28),radius:5,y:2)
+                }.buttonStyle(.plain).help("查看新版本更新内容并下载")
+            }
             if lib.page.op != nil {
                 IconButton("arrow.clockwise","刷新"){lib.refresh(force:true)}.keyboardShortcut("r",modifiers:.command)
             }
@@ -919,6 +931,9 @@ struct Root:View{
             }
         }
         .sheet(isPresented:$lib.showSettings){PreferencesPanel().environmentObject(lib)}
+        .sheet(isPresented:$lib.showUpdateSheet){
+            if let rel=lib.availableUpdate{UpdateSheet(release:rel)}
+        }
         .sheet(item:$lib.signIn,onDismiss:{lib.dismissLogin()}){s in LoginPanel(s:s).environmentObject(lib)}
         .sheet(item:$lib.pendingAddTrack){t in AddToPlaylistSheet(track:t).environmentObject(lib)}
     }

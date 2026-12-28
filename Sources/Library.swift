@@ -60,6 +60,9 @@ func clock(_ sec:Double)->String {
     @Published var biliVideoMode=false {didSet{prefs.set(biliVideoMode,forKey:"bili-video-mode")}}
     @Published var showSettings=false
     @Published var showNowPlaying=false
+    @Published var availableUpdate:AppRelease?
+    @Published var showUpdateSheet=false
+    @Published var checkingUpdate=false
     @Published var lyrics=[LyricLine]()
     @Published var lyricsLoading=false
     private var lyricsCache=[String:[LyricLine]]()
@@ -264,6 +267,28 @@ func clock(_ sec:Double)->String {
             }
         }
         if !launchSource {refresh()}
+        if !catalog.check {
+            Task{
+                try? await Task.sleep(for:.seconds(2))
+                await checkForUpdates(manual:false)
+            }
+        }
+    }
+    func checkForUpdates(manual:Bool=false) async {
+        guard !checkingUpdate else{return}
+        checkingUpdate=true
+        defer{checkingUpdate=false}
+        do{
+            if let rel=try await AppUpdater.checkLatest(){
+                availableUpdate=rel
+                if manual{showUpdateSheet=true}
+            }else{
+                availableUpdate=nil
+                if manual{notify("当前已是最新版本 v\(AppUpdater.currentVersion)")}
+            }
+        }catch{
+            if manual{notify(error.localizedDescription)}
+        }
     }
     private func restore(_ key:String)->[Track]{
         guard let d=prefs.data(forKey:key) else{return []}
