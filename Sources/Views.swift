@@ -327,6 +327,45 @@ struct ArtistCard:View {
     }
 }
 
+struct MixCompactRow:View {
+    let mix:Mix
+    @EnvironmentObject var lib:Library
+    @State private var hover=false
+    var body:some View {
+        Button{lib.go(.list(mix))}label:{
+            HStack(spacing:11){
+                Cover(url:mix.cover,radius:9).frame(width:50,height:50)
+                    .shadow(color:.black.opacity(0.08),radius:4,y:2)
+                VStack(alignment:.leading,spacing:4){
+                    Text(mix.name)
+                        .font(.system(size:13,weight:.semibold))
+                        .foregroundStyle(primaryInk)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing:5){
+                        Circle().fill(mix.source.tint).frame(width:6,height:6)
+                        Text(mix.source.short).font(.system(size:11)).foregroundStyle(secondaryInk)
+                    }
+                }
+                Spacer(minLength:0)
+            }
+            .padding(8)
+            .background(hover ? cardBG : Color.clear, in:RoundedRectangle(cornerRadius:12,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(hover ? subtleBorder : Color.clear, lineWidth:0.8))
+            .shadow(color:hover ? .black.opacity(0.035) : .clear, radius:4, y:1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover{hover=$0}
+        .animation(.easeOut(duration:0.12),value:hover)
+        .help(mix.name)
+        .contextMenu{
+            let saved=lib.isMixSaved(mix)
+            Button(saved ? "取消收藏歌单":"收藏到我的歌单"){lib.toggleSaveMix(mix)}
+        }
+    }
+}
+
 struct MixCard:View{
     let mix:Mix
     @EnvironmentObject var lib:Library
@@ -486,18 +525,70 @@ struct Feed:View {
                         }
                     }.padding(.bottom,18)
                 }
-                if lib.page.op=="search", !lib.matchedArtists.isEmpty {
-                    VStack(alignment:.leading,spacing:12){
-                        Text("艺人").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
-                        ScrollView(.horizontal,showsIndicators:false){
-                            HStack(spacing:14){
-                                ForEach(lib.matchedArtists.prefix(6),id:\.key){a in
-                                    ArtistCard(artist:a)
+                if lib.page.op == "search" {
+                    HStack(alignment:.top, spacing:26) {
+                        VStack(alignment:.leading, spacing:0) {
+                            if !lib.matchedArtists.isEmpty {
+                                VStack(alignment:.leading,spacing:12){
+                                    Text("相关艺人").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                                    ScrollView(.horizontal,showsIndicators:false){
+                                        HStack(spacing:12){
+                                            ForEach(lib.matchedArtists.prefix(6),id:\.key){a in
+                                                ArtistCard(artist:a)
+                                            }
+                                        }
+                                    }
+                                }.padding(.bottom,22)
+                            }
+                            if !tracks.isEmpty {
+                                HStack(spacing:10){
+                                    Text("单曲").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                                    Text("\(tracks.count) 首")
+                                        .font(.system(size:12,weight:.medium))
+                                        .foregroundStyle(secondaryInk)
+                                        .padding(.horizontal,8).padding(.vertical,3)
+                                        .background(Color.primary.opacity(0.055),in:Capsule())
+                                    Spacer()
+                                    if !lib.usableTracks.isEmpty {
+                                        Button{lib.playAll()}label:{
+                                            Label(lib.usableTracks.count == tracks.count ? "播放全部":"播放已登录平台",systemImage:"play.fill")
+                                        }.buttonStyle(ActionStyle(strong:true))
+                                    }
+                                }.padding(.bottom,10)
+                                if lib.filter == .apple && !AppleCatalog.enabled {
+                                    Text("香港区公开搜索 · 点击任意歌曲将在内置 Apple 官方网页中查找播放")
+                                        .font(.system(size:12.5)).foregroundStyle(secondaryInk).padding(.bottom,10)
+                                }
+                                Rectangle().fill(hairline).frame(height:1).padding(.bottom,6)
+                                LazyVStack(spacing:3){
+                                    ForEach(tracks,id:\.key){t in SongRow(t:t)}
+                                }
+                                if lib.more && lib.loaders.isEmpty {
+                                    Button("加载更多"){lib.refresh(append:true)}.buttonStyle(ActionStyle()).frame(maxWidth:.infinity).padding(.top,20)
                                 }
                             }
                         }
-                    }.padding(.bottom,24)
-                }
+                        .frame(maxWidth:.infinity, alignment:.leading)
+
+                        if !mixes.isEmpty {
+                            VStack(alignment:.leading, spacing:10) {
+                                HStack(spacing:8) {
+                                    Text("相关歌单").font(.system(size:17,weight:.bold)).foregroundStyle(primaryInk)
+                                    Text("\(mixes.count)")
+                                        .font(.system(size:11.5,weight:.medium))
+                                        .foregroundStyle(secondaryInk)
+                                        .padding(.horizontal,7).padding(.vertical,2)
+                                        .background(Color.primary.opacity(0.055),in:Capsule())
+                                    Spacer()
+                                }.padding(.bottom,4)
+                                LazyVStack(spacing:4) {
+                                    ForEach(mixes, id:\.key) { m in MixCompactRow(mix:m) }
+                                }
+                            }
+                            .frame(width:268, alignment:.topLeading)
+                        }
+                    }
+                } else {
                 if !mixes.isEmpty{
                     if home{
                         HStack{
@@ -508,16 +599,6 @@ struct Feed:View {
                                     .font(.system(size:12.5,weight:.medium))
                                     .foregroundStyle(secondaryInk)
                             }.buttonStyle(.plain)
-                        }.padding(.bottom,12)
-                    }else if lib.page.op=="search"{
-                        HStack(spacing:10){
-                            Text("相关歌单").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
-                            Text("\(mixes.count) 个")
-                                .font(.system(size:12,weight:.medium))
-                                .foregroundStyle(secondaryInk)
-                                .padding(.horizontal,8).padding(.vertical,3)
-                                .background(Color.primary.opacity(0.055),in:Capsule())
-                            Spacer()
                         }.padding(.bottom,12)
                     }
                     let shown=home ? (0..<min(5,mixes.count)).map{mixes[($0+mixStart)%mixes.count]} : mixes
@@ -546,10 +627,6 @@ struct Feed:View {
                             }.buttonStyle(ActionStyle(strong:true))
                         }
                     }.padding(.bottom,10)
-                    if lib.filter == .apple && !AppleCatalog.enabled && !home{
-                        Text("香港区公开搜索 · 点击任意歌曲将在内置 Apple 官方网页中查找播放")
-                            .font(.system(size:12.5)).foregroundStyle(secondaryInk).padding(.bottom,10)
-                    }
                     HStack(spacing:13){
                         Text("歌曲 / 歌手").frame(maxWidth:.infinity,alignment:.leading).padding(.leading,57)
                         Text("专辑").frame(maxWidth:.infinity,alignment:.leading)
@@ -567,6 +644,7 @@ struct Feed:View {
                     if lib.more && lib.loaders.isEmpty {
                         Button("加载更多"){lib.refresh(append:true)}.buttonStyle(ActionStyle()).frame(maxWidth:.infinity).padding(.top,20)
                     }
+                }
                 }
                 if mixes.isEmpty && tracks.isEmpty && lib.matchedArtists.isEmpty {empty}
             }
