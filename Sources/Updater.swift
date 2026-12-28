@@ -44,25 +44,45 @@ enum AppUpdater {
         let sess = URLSession(configuration:cfg)
         defer { sess.finishTasksAndInvalidate() }
 
-        var req = URLRequest(url:endpoint, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:12)
+        // 1. Try GitHub API first (provides full release notes & asset list)
+        var req = URLRequest(url:endpoint, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:10)
         req.setValue("SoundHarbor-macOS/\(currentVersion)", forHTTPHeaderField:"User-Agent")
         req.setValue("application/vnd.github+json", forHTTPHeaderField:"Accept")
 
-        let (data, resp) = try await sess.data(for:req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
+        if let (data, resp) = try? await sess.data(for:req),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let r = try? JSONDecoder().decode(GHRelease.self, from:data) {
+            let remoteVer = cleanVersion(r.tag_name)
+            guard isNewer(remoteVer, than:currentVersion) else { return nil }
+            let page = URL(string:r.html_url) ?? fallbackPage
+            let dmg = r.assets?.first(where:{ $0.name.lowercased().hasSuffix(".dmg") }).flatMap { URL(string:$0.browser_download_url) }
+            return AppRelease(
+                version:remoteVer,
+                title:(r.name?.isEmpty == false ? r.name! : "声屿 SoundHarbor v\(remoteVer)"),
+                notes:(r.body ?? "").trimmingCharacters(in:.whitespacesAndNewlines),
+                pageURL:page,
+                dmgURL:dmg
+            )
+        }
+
+        // 2. Rate-limit-free fallback: follow https://github.com/.../releases/latest redirect to /releases/tag/vX.Y.Z
+        var webReq = URLRequest(url:fallbackPage, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:12)
+        webReq.httpMethod = "HEAD"
+        webReq.setValue("SoundHarbor-macOS/\(currentVersion)", forHTTPHeaderField:"User-Agent")
+        let (_, webResp) = try await sess.data(for:webReq)
+        guard let http = webResp as? HTTPURLResponse, (200...399).contains(http.statusCode),
+              let finalURL = http.url, finalURL.path.contains("/releases/tag/") else {
             throw Problem("无法连接更新服务器")
         }
-        let r = try JSONDecoder().decode(GHRelease.self, from:data)
-        let remoteVer = cleanVersion(r.tag_name)
-        guard isNewer(remoteVer, than:currentVersion) else { return nil }
-
-        let page = URL(string:r.html_url) ?? fallbackPage
-        let dmg = r.assets?.first(where:{ $0.name.lowercased().hasSuffix(".dmg") }).flatMap { URL(string:$0.browser_download_url) }
+        let tag = finalURL.lastPathComponent
+        let remoteVer = cleanVersion(tag)
+        guard !remoteVer.isEmpty, isNewer(remoteVer, than:currentVersion) else { return nil }
+        let dmg = URL(string:"https://github.com/PAOPAOovo/SoundHarbor/releases/download/\(tag)/SoundHarbor-\(remoteVer)-arm64.dmg")
         return AppRelease(
             version:remoteVer,
-            title:(r.name?.isEmpty == false ? r.name! : "声屿 SoundHarbor v\(remoteVer)"),
-            notes:(r.body ?? "").trimmingCharacters(in:.whitespacesAndNewlines),
-            pageURL:page,
+            title:"声屿 SoundHarbor v\(remoteVer)",
+            notes:"已发布最新正式版 v\(remoteVer)，点击下方可直接下载新版 DMG 或前往 GitHub Release 页面查看详细更新日志。",
+            pageURL:finalURL,
             dmgURL:dmg
         )
     }
