@@ -368,11 +368,10 @@ private struct LyricsStageView:View, Equatable {
                                 VStack(spacing:5) {
                                     Text(line.text)
                                         .font(.system(size:22, weight:isActive ? .semibold : .regular))
-                                        .tracking(0.3)
+                                        .tracking(0.2)
                                         .lineSpacing(4)
                                         .foregroundStyle(.white.opacity(opacity))
                                         .multilineTextAlignment(.center)
-                                        .shadow(color:isActive ? .black.opacity(0.35) : .clear, radius:3, y:1)
                                     if let trans = line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                                         Text(trans)
                                             .font(.system(size:13.5, weight:.regular))
@@ -385,8 +384,7 @@ private struct LyricsStageView:View, Equatable {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .scaleEffect(isActive ? 1.05 : 0.96, anchor:.center)
-                            .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration:0.48), value:isActive)
+                            .animation(.easeOut(duration:0.32), value:isActive)
                             .onHover { hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine) }
                         }
                     }
@@ -436,6 +434,7 @@ struct NowPlayingView:View {
     let track:Track
     @State private var moving=false
     @State private var pos=0.0
+    @State private var showQueue=false
 
     private var hiResCover:URL? {
         guard var raw=track.cover?.replacingOccurrences(of:"http://",with:"https://"),!raw.isEmpty else{return nil}
@@ -498,8 +497,101 @@ struct NowPlayingView:View {
             }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .overlay(alignment:.trailing) {
+            if showQueue {
+                queueDrawer
+                    .transition(.move(edge:.trailing).combined(with:.opacity))
+            }
+        }
+        .animation(.spring(response:0.32, dampingFraction:0.86), value:showQueue)
         .background { NowPlayingBackdrop(coverURL:hiResCover).equatable().ignoresSafeArea() }
         .preferredColorScheme(.dark)
+    }
+
+    private var queueDrawer:some View {
+        VStack(spacing:0) {
+            HStack {
+                VStack(alignment:.leading,spacing:2) {
+                    Text("播放队列").font(.system(size:16,weight:.semibold)).foregroundStyle(.white)
+                    Text("\(lib.queue.count) 首歌曲").font(.system(size:11.5)).foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer()
+                Button{
+                    withAnimation(.spring(response:0.30,dampingFraction:0.86)){showQueue=false}
+                }label:{
+                    Image(systemName:"xmark")
+                        .font(.system(size:12,weight:.semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width:28,height:28)
+                        .background(Color.white.opacity(0.12),in:Circle())
+                }.buttonStyle(.plain)
+            }
+            .padding(.horizontal,18).padding(.top,18).padding(.bottom,14)
+
+            Rectangle().fill(Color.white.opacity(0.10)).frame(height:1)
+
+            if lib.queue.isEmpty {
+                VStack(spacing:8) {
+                    Image(systemName:"music.note.list").font(.system(size:24)).foregroundStyle(.white.opacity(0.35))
+                    Text("播放队列为空").font(.system(size:13)).foregroundStyle(.white.opacity(0.55))
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }else{
+                ScrollView(showsIndicators:true) {
+                    LazyVStack(spacing:4) {
+                        ForEach(lib.queue, id:\.key) { item in
+                            let active = item.key == lib.current?.key
+                            HStack(spacing:10) {
+                                Button{
+                                    lib.play(item, lib.queue)
+                                }label:{
+                                    HStack(spacing:10) {
+                                        Cover(url:item.cover, radius:6).frame(width:38,height:38)
+                                            .overlay{
+                                                if active {
+                                                    RoundedRectangle(cornerRadius:6,style:.continuous).fill(.black.opacity(0.45))
+                                                    Image(systemName:lib.playing ? "waveform":"play.fill")
+                                                        .font(.system(size:12,weight:.bold)).foregroundStyle(.white)
+                                                }
+                                            }
+                                        VStack(alignment:.leading,spacing:2) {
+                                            Text(item.title)
+                                                .font(.system(size:13, weight:active ? .semibold : .medium))
+                                                .foregroundStyle(active ? accentInk : .white.opacity(0.92))
+                                                .lineLimit(1)
+                                            Text(item.artist + " · " + item.source.short)
+                                                .font(.system(size:11))
+                                                .foregroundStyle(.white.opacity(0.55))
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength:0)
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+
+                                Button{
+                                    lib.queue.removeAll{$0.key==item.key}
+                                }label:{
+                                    Image(systemName:"xmark")
+                                        .font(.system(size:10.5,weight:.medium))
+                                        .foregroundStyle(.white.opacity(0.42))
+                                        .frame(width:24,height:24)
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.plain).help("从队列移除")
+                            }
+                            .padding(.horizontal,10).padding(.vertical,6)
+                            .background(active ? Color.white.opacity(0.12) : Color.clear, in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                        }
+                    }
+                    .padding(10)
+                }
+            }
+        }
+        .frame(width:330)
+        .frame(maxHeight:.infinity)
+        .background(.ultraThinMaterial, in:RoundedRectangle(cornerRadius:18,style:.continuous))
+        .background(Color.black.opacity(0.48), in:RoundedRectangle(cornerRadius:18,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:18,style:.continuous).stroke(Color.white.opacity(0.14),lineWidth:1))
+        .shadow(color:.black.opacity(0.45),radius:24,x:-6)
+        .padding(.top,84).padding(.bottom,26).padding(.trailing,24)
     }
 
     private var topBar:some View {
@@ -592,7 +684,7 @@ struct NowPlayingView:View {
                     glassButton(lib.repeatOne ? "repeat.1":"repeat","单曲循环",active:lib.repeatOne,size:14){lib.repeatOne.toggle()}
                 }
 
-                HStack(spacing:12) {
+                HStack(spacing:10) {
                     glassButton(liked ? "heart.fill":"heart",liked ? "取消喜欢":"喜欢",active:liked,size:15){lib.toggleLike(track)}
                     glassButton("folder.badge.plus","添加到歌单",size:14){lib.pendingAddTrack=track}
                     glassButton("infinity","无缝切歌：\(lib.mixMode.title)",active:lib.mixMode != .off,size:14){
@@ -601,6 +693,9 @@ struct NowPlayingView:View {
                         case .standard: lib.mixMode = .off; lib.notify("已关闭无缝切歌")
                         case .off: lib.mixMode = .smart; lib.notify("已开启智能混音")
                         }
+                    }
+                    glassButton("list.bullet","播放队列",active:showQueue,size:14){
+                        withAnimation(.spring(response:0.32,dampingFraction:0.86)){showQueue.toggle()}
                     }
                     Spacer()
                     if !lib.isApple {
@@ -611,7 +706,7 @@ struct NowPlayingView:View {
                         Slider(value:$lib.volume,in:0...1)
                             .controlSize(.mini)
                             .tint(.white.opacity(0.85))
-                            .frame(width:84)
+                            .frame(width:68)
                     }
                 }
                 .padding(.top,2)
