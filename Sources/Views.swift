@@ -441,6 +441,7 @@ struct Feed:View {
         case .recent:return "播放过的歌曲会显示在这里"
         case .queue:return "从推荐或搜索结果中添加歌曲"
         case .mine,.daily:return "请登录对应平台查看"+lib.page.title
+        case .list:return "该歌单暂无可显示的歌曲"
         default:return "没有找到歌曲，试试其他关键词"
         }
     }

@@ -208,15 +208,24 @@ import WebKit
             let parts=arg.split(separator:"|",maxSplits:1).map(String.init)
             guard parts.count==2 else{throw Problem("歌单信息不完整")}
             let primary=parts[0]
-            let fallbacks:[String] = primary=="owned" ? ["collected"] : (primary=="collected" ? ["owned"] : ["collected","owned"])
+            let attempts:[(String,Int)] = [
+                (primary, 50),
+                (primary, 20),
+                (primary, 10),
+                (primary=="owned" ? "collected" : "owned", 20)
+            ]
             var loaded:Fields?
             var lastError:Error?
-            for kind in [primary]+fallbacks {
+            for (idx,(kind,limit)) in attempts.enumerated() {
                 do{
-                    loaded=try await rpc.call("source.catalog.playlistDetail",["ref":["kind":"playlist","source":"huawei","id":parts[1],"playlistKind":kind],"limit":50,"cursor":cursor])
-                    break
+                    let res=try await rpc.call("source.catalog.playlistDetail",["ref":["kind":"playlist","source":"huawei","id":parts[1],"playlistKind":kind],"limit":limit,"cursor":cursor])
+                    let items=res["tracks"] as? [Fields] ?? []
+                    if idx < 3 || !items.isEmpty {
+                        loaded=res
+                        break
+                    }
                 }catch{
-                    lastError=error
+                    if idx < 3 { lastError=error }
                 }
             }
             guard let loaded else{throw lastError ?? Problem("无法加载该华为音乐歌单")}
