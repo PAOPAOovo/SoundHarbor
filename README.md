@@ -2,8 +2,6 @@
 
 # 声屿 · SoundHarbor
 
-**专为「华为手机 + Mac」双持用户打造的原生 macOS 多平台音乐客户端**
-
 将 **华为音乐 · 网易云音乐 · QQ 音乐 · 酷狗音乐 · 酷我音乐 · 哔哩哔哩 · Apple Music** 七大平台收纳于一个轻量的 SwiftUI 应用中，按需接入、统一管理与沉浸听歌。
 
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B-black?logo=apple)
