@@ -138,6 +138,7 @@ func clock(_ sec:Double)->String {
     private var prefetchTask:Task<Void,Never>?
     private var prefetchKey:String?
     private struct Prefetched {
+        let originalKey:String
         let track:Track
         let url:URL
         let level:String
@@ -354,11 +355,17 @@ func clock(_ sec:Double)->String {
                     guard playID==id else{return}
                     level="MusicKit"
                 }else{
-                    let r=try await catalog.request(t.source,"play",t.id,quality:quality,track:t)
+                    let resolved=try await resolvePlayable(t,quality:quality)
                     guard playID==id else{return}
-                    guard let u=r.url.flatMap(URL.init),u.scheme=="https" else{throw Problem("平台未返回播放地址")}
-                    level=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
-                    beginAudio(u,id)
+                    if resolved.switched {
+                        let replaced=resolved.track
+                        if let idx=queue.firstIndex(where:{$0.key==t.key}){queue[idx]=replaced}
+                        current=replaced
+                        if let d=replaced.duration,d>0{duration=d}
+                        notify("\(t.source.short)无法播放，已自动切换至 \(replaced.source.short)")
+                    }
+                    level=resolved.level
+                    beginAudio(resolved.url,id)
                 }
                 playing=true;preparing=false
             }catch{
@@ -366,6 +373,98 @@ func clock(_ sec:Double)->String {
                 preparing=false;playing=false;notify(error.localizedDescription)
                 if error.localizedDescription.contains("登录"){accounts[t.source]=nil}
             }
+        }
+    }
+    private struct ResolvedStream {
+        let track:Track
+        let url:URL
+        let level:String
+        let switched:Bool
+    }
+    private static func normText(_ s:String)->String {
+        let folded=s.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:.current)
+        return String(folded.unicodeScalars.filter{CharacterSet.alphanumerics.contains($0)})
+    }
+    private static func stripMeta(_ title:String)->String {
+        var s=title
+        for (l,r) in [("(",")"),("（","）"),("[","]"),("【","】")] {
+            while let a=s.range(of:l),let b=s.range(of:r,range:a.upperBound..<s.endIndex){
+                s.removeSubrange(a.lowerBound..<b.upperBound)
+            }
+        }
+        return s.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    private static func matchScore(origin:Track,candidate:Track)->Int {
+        let oTitle=normText(origin.title), cTitle=normText(candidate.title)
+        let oBase=normText(stripMeta(origin.title)), cBase=normText(stripMeta(candidate.title))
+        guard !oBase.isEmpty,!cBase.isEmpty else{return 0}
+        var score=0
+        if oTitle==cTitle {score+=60}
+        else if oBase==cBase {score+=50}
+        else if cBase.contains(oBase) || oBase.contains(cBase) {score+=28}
+        else {return 0}
+
+        let oArt=normText(origin.artist), cArt=normText(candidate.artist)
+        if !oArt.isEmpty,!cArt.isEmpty {
+            if oArt==cArt {score+=45}
+            else if cArt.contains(oArt) || oArt.contains(cArt) {score+=35}
+            else {
+                let oParts=origin.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,， ")).map(normText).filter{!$0.isEmpty}
+                if oParts.contains(where:{cArt.contains($0)}) {score+=25}
+                else {score-=30}
+            }
+        }
+
+        let lowOrig=origin.title.lowercased(), lowCand=candidate.title.lowercased()
+        for tag in ["live","伴奏","翻唱","cover","remix","dj","纯音乐","片段","铃声"] {
+            if lowCand.contains(tag) && !lowOrig.contains(tag) {score-=35}
+        }
+        if let od=origin.duration,let cd=candidate.duration,od>30,cd>30 {
+            let diff=abs(od-cd)
+            if diff<=6 {score+=15}
+            else if diff<=15 {score+=6}
+            else if diff>45 {score-=20}
+        }
+        return score
+    }
+    private func resolvePlayable(_ t:Track,quality:String)async throws->ResolvedStream {
+        do{
+            let r=try await catalog.request(t.source,"play",t.id,quality:quality,track:t)
+            guard let u=r.url.flatMap(URL.init),u.scheme=="https" else{throw Problem("平台未返回播放地址")}
+            let lvl=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
+            return ResolvedStream(track:t,url:u,level:lvl,switched:false)
+        }catch let primaryError{
+            let others:[Service]=[.qq,.huawei,.netease].filter{s in
+                s != t.source && accounts[s] != nil && (s != .huawei || huaweiEnabled)
+            }
+            guard !others.isEmpty else{throw primaryError}
+            let baseTitle=Self.stripMeta(t.title)
+            let keyword=(baseTitle.isEmpty ? t.title : baseTitle)+" "+t.artist
+            var scored=[(Int,Track)]()
+            await withTaskGroup(of:[Track].self){group in
+                for s in others {
+                    group.addTask{
+                        (try? await self.catalog.request(s,"search",keyword).tracks) ?? []
+                    }
+                }
+                for await list in group {
+                    for cand in list.prefix(10) {
+                        let sc=Self.matchScore(origin:t,candidate:cand)
+                        if sc>=55 {scored.append((sc,cand))}
+                    }
+                }
+            }
+            scored.sort{$0.0>$1.0}
+            for (_,cand) in scored.prefix(4) {
+                if let r=try? await catalog.request(cand.source,"play",cand.id,quality:quality,track:cand),
+                   let u=r.url.flatMap(URL.init),u.scheme=="https" {
+                    let lvl=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
+                    var merged=cand
+                    if merged.cover == nil {merged.cover=t.cover}
+                    return ResolvedStream(track:merged,url:u,level:lvl,switched:true)
+                }
+            }
+            throw primaryError
         }
     }
     func beginAudio(_ u:URL,_ id:Int){
@@ -467,10 +566,12 @@ func clock(_ sec:Double)->String {
         let mode=mixMode, outURL=currentURL, outDur=duration, q=quality
         prefetchTask=Task{
             do{
-                let r=try await catalog.request(next.source,"play",next.id,quality:q,track:next)
+                let resolved=try await resolvePlayable(next,quality:q)
                 try Task.checkCancellation()
-                guard playID==id, let nextURL=r.url.flatMap(URL.init), nextURL.scheme=="https" else{return}
-                let nextLevel=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
+                guard playID==id else{return}
+                let nextURL=resolved.url
+                let nextLevel=resolved.level
+                let nextTrack=resolved.track
                 let nextAsset=AVURLAsset(url:nextURL,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
                 let standby=AVPlayer(playerItem:AVPlayerItem(asset:nextAsset))
                 standby.automaticallyWaitsToMinimizeStalling=false
@@ -492,7 +593,7 @@ func clock(_ sec:Double)->String {
                     await standby.seek(to:CMTime(seconds:plan.cueIn,preferredTimescale:600))
                 }
                 guard playID==id else{standby.pause();standby.replaceCurrentItem(with:nil);return}
-                self.prefetched=Prefetched(track:next,url:nextURL,level:nextLevel,player:standby,plan:plan)
+                self.prefetched=Prefetched(originalKey:next.key,track:nextTrack,url:nextURL,level:nextLevel,player:standby,plan:plan)
             }catch{}
         }
     }
@@ -510,6 +611,9 @@ func clock(_ sec:Double)->String {
         prefetchKey=nil
         prefetchTask=nil
 
+        if next.track.key != next.originalKey, let idx=queue.firstIndex(where:{$0.key==next.originalKey}){
+            queue[idx]=next.track
+        }
         current=next.track
         currentURL=next.url
         level=next.level
