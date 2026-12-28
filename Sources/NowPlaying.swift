@@ -391,46 +391,45 @@ struct NowPlayingView:View {
             }else{
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators:false) {
-                        LazyVStack(spacing:24) {
-                            Spacer().frame(height:110)
+                        VStack(spacing:22) {
+                            Spacer().frame(height:130)
                             ForEach(Array(lib.lyrics.enumerated()),id:\.offset) { idx, line in
                                 let isActive = idx == activeIndex
                                 let isHovered = hoveredLine == idx
                                 let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
-                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.88 : (dist == 1 ? 0.50 : (dist == 2 ? 0.34 : 0.22)))
-                                let yShift:CGFloat = isActive ? 0 : (idx < activeIndex ? -3 : 3)
+                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.85 : (dist == 1 ? 0.48 : (dist == 2 ? 0.30 : 0.18)))
                                 Button{
                                     if line.time > 0 {lib.seek(line.time)}
                                 }label:{
                                     VStack(spacing:6) {
                                         Text(line.text)
-                                            .font(.system(size:isActive ? 26 : 19.5, weight:isActive ? .semibold : .regular))
-                                            .tracking(isActive ? 0.5 : 0.2)
-                                            .lineSpacing(5)
+                                            .font(.system(size:22.5, weight:isActive ? .semibold : .regular))
+                                            .tracking(0.35)
+                                            .lineSpacing(4)
                                             .foregroundStyle(.white.opacity(opacity))
                                             .multilineTextAlignment(.center)
-                                            .shadow(color:isActive ? .black.opacity(0.38) : .clear, radius:4, y:1)
+                                            .shadow(color:isActive ? .black.opacity(0.35) : .clear, radius:3, y:1)
                                         if let trans=line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                                             Text(trans)
-                                                .font(.system(size:isActive ? 14.5 : 13, weight:.regular))
+                                                .font(.system(size:13.5, weight:.regular))
                                                 .tracking(0.2)
                                                 .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.80))
                                                 .multilineTextAlignment(.center)
                                         }
                                     }
                                     .frame(maxWidth:.infinity)
-                                    .padding(.vertical,5)
-                                    .padding(.horizontal,20)
+                                    .padding(.vertical,4)
+                                    .padding(.horizontal,22)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .offset(y:yShift)
-                                .animation(.spring(response:0.52, dampingFraction:0.86), value:activeIndex)
+                                .scaleEffect(isActive ? 1.05 : 0.96, anchor:.center)
+                                .animation(.easeInOut(duration:0.42), value:isActive)
                                 .animation(.easeOut(duration:0.16), value:isHovered)
                                 .onHover{hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine)}
                                 .id(idx)
                             }
-                            Spacer().frame(height:150)
+                            Spacer().frame(height:160)
                         }
                     }
                     .mask(
@@ -446,7 +445,7 @@ struct NowPlayingView:View {
                     )
                     .onChange(of:activeIndex) { _, newIdx in
                         guard newIdx >= 0 else{return}
-                        withAnimation(.interactiveSpring(response:0.68, dampingFraction:0.86, blendDuration:0.25)) {
+                        withAnimation(.easeInOut(duration:0.55)) {
                             proxy.scrollTo(newIdx, anchor:.center)
                         }
                     }
