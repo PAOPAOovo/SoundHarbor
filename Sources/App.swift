@@ -24,7 +24,7 @@ import AppKit
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width:1180,height:820)
+        .defaultSize(width:1180,height:760)
         .commands{
             CommandMenu("音乐"){
                 Button("发现音乐"){lib.go(.home)}.keyboardShortcut("1")
