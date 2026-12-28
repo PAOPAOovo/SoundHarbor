@@ -507,7 +507,7 @@ struct NowPlayingView:View {
         }
         .animation(.spring(response:0.32, dampingFraction:0.86), value:showQueue)
         .background { NowPlayingBackdrop(coverURL:hiResCover).equatable().ignoresSafeArea() }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme,.dark)
     }
 
     private var queueDrawer:some View {
