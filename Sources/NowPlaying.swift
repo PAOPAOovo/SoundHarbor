@@ -28,24 +28,22 @@ struct NowPlayingView:View {
     }
 
     var body:some View {
-        ZStack {
-            backdrop
-            VStack(spacing:0) {
-                topBar
-                GeometryReader { geo in
-                    let compact = geo.size.width < 1040
-                    HStack(spacing: compact ? 32 : 56) {
-                        leftColumn(size: compact ? 270 : 320)
-                            .frame(width: compact ? 330 : 390)
-                        rightLyricsColumn
-                            .frame(maxWidth:.infinity,maxHeight:.infinity)
-                    }
-                    .padding(.horizontal, compact ? 36 : 56)
-                    .padding(.bottom, 34)
+        VStack(spacing:0) {
+            topBar
+            GeometryReader { geo in
+                let compact = geo.size.width < 1040
+                HStack(spacing: compact ? 32 : 56) {
+                    leftColumn(size: compact ? 270 : 320)
+                        .frame(width: compact ? 330 : 390)
+                    rightLyricsColumn
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
+                .padding(.horizontal, compact ? 36 : 56)
+                .padding(.bottom, 34)
             }
         }
-        .ignoresSafeArea()
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .background { backdrop.ignoresSafeArea() }
         .preferredColorScheme(.dark)
     }
 

@@ -506,9 +506,24 @@ func clock(_ sec:Double)->String {
         lyricsTask=Task{
             defer{if self.current?.key==key{self.lyricsLoading=false}}
             do{
-                let r=try await catalog.request(t.source,"lyrics",t.id,track:t)
+                var lines=(try? await catalog.request(t.source,"lyrics",t.id,track:t).lyrics) ?? []
                 try Task.checkCancellation()
-                let lines=r.lyrics ?? []
+                // If primary platform returned no lyrics, gracefully fetch synced lyrics from NetEase or QQ.
+                if lines.isEmpty {
+                    let baseTitle=Self.stripMeta(t.title)
+                    let kw=(baseTitle.isEmpty ? t.title : baseTitle)+" "+t.artist
+                    for alt in [Service.netease, .qq] where alt != t.source {
+                        if let hits=try? await catalog.request(alt,"search",kw).tracks {
+                            if let best=hits.prefix(8).map({(Self.matchScore(origin:t,candidate:$0),$0)}).filter({$0.0>=50}).max(by:{$0.0<$1.0})?.1,
+                               let altLines=try? await catalog.request(alt,"lyrics",best.id,track:best).lyrics,
+                               !altLines.isEmpty {
+                                lines=altLines
+                                break
+                            }
+                        }
+                    }
+                }
+                try Task.checkCancellation()
                 lyricsCache[key]=lines
                 if self.current?.key==key{self.lyrics=lines}
             }catch{

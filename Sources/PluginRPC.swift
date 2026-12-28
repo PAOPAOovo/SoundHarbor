@@ -175,6 +175,7 @@ struct PluginFrames {
                     }
                 }else if let call=pending.removeValue(forKey:id) {
                     if let result=msg["result"] as? Fields{call.resume(returning:result)}
+                    else if let list=msg["result"] as? [Fields]{call.resume(returning:["lines":list])}
                     else{
                         let code=(msg["error"] as? Fields)?["code"] as? Int ?? 0
                         let errors=[-32001:"请重新登录华为音乐",-32002:"华为音乐未找到该内容",-32003:"操作频繁，请稍后再试",-32004:"华为音乐暂不支持此操作",-32005:"华为音乐网络异常",-32006:"账号没有此曲目的播放权限",-32007:"华为音乐服务暂时不可用",-32009:"已取消华为音乐操作"]
