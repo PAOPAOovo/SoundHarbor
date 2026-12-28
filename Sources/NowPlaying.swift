@@ -360,15 +360,18 @@ struct NowPlayingView:View {
 
     private var rightLyricsColumn:some View {
         VStack(spacing:18) {
-            VStack(spacing:6) {
+            VStack(spacing:7) {
                 Text(track.title)
-                    .font(.system(size:24,weight:.bold))
+                    .font(.system(size:26,weight:.semibold,design:.default))
+                    .tracking(0.4)
                     .foregroundStyle(.white)
+                    .shadow(color:.black.opacity(0.35),radius:4,y:1)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                 Text([track.artist,track.album ?? ""].filter{!$0.isEmpty}.joined(separator:" · "))
-                    .font(.system(size:13.5,weight:.medium))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.system(size:13.5,weight:.regular))
+                    .tracking(0.2)
+                    .foregroundStyle(.white.opacity(0.68))
                     .lineLimit(1)
             }
             .padding(.top,4)
@@ -394,37 +397,36 @@ struct NowPlayingView:View {
                                 let isActive = idx == activeIndex
                                 let isHovered = hoveredLine == idx
                                 let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
-                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.84 : (dist == 1 ? 0.46 : (dist == 2 ? 0.30 : 0.20)))
-                                let blurRadius:CGFloat = (isActive || isHovered) ? 0 : (dist == 1 ? 0.55 : 1.5)
-                                let scale:CGFloat = isActive ? 1.08 : (isHovered ? 1.01 : (dist == 1 ? 0.97 : 0.94))
-                                let yShift:CGFloat = isActive ? -2 : (idx < activeIndex ? -4 : 4)
+                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.88 : (dist == 1 ? 0.50 : (dist == 2 ? 0.34 : 0.22)))
+                                let yShift:CGFloat = isActive ? 0 : (idx < activeIndex ? -3 : 3)
                                 Button{
                                     if line.time > 0 {lib.seek(line.time)}
                                 }label:{
                                     VStack(spacing:6) {
                                         Text(line.text)
-                                            .font(.system(size:22, weight:isActive ? .bold : .semibold))
+                                            .font(.system(size:isActive ? 26 : 19.5, weight:isActive ? .semibold : .regular))
+                                            .tracking(isActive ? 0.5 : 0.2)
+                                            .lineSpacing(5)
                                             .foregroundStyle(.white.opacity(opacity))
                                             .multilineTextAlignment(.center)
-                                            .shadow(color:isActive ? .white.opacity(0.28) : .clear, radius:14)
+                                            .shadow(color:isActive ? .black.opacity(0.38) : .clear, radius:4, y:1)
                                         if let trans=line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                                             Text(trans)
-                                                .font(.system(size:14, weight:.medium))
-                                                .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.82))
+                                                .font(.system(size:isActive ? 14.5 : 13, weight:.regular))
+                                                .tracking(0.2)
+                                                .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.80))
                                                 .multilineTextAlignment(.center)
                                         }
                                     }
                                     .frame(maxWidth:.infinity)
                                     .padding(.vertical,5)
-                                    .padding(.horizontal,18)
+                                    .padding(.horizontal,20)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .scaleEffect(scale)
-                                .blur(radius:blurRadius)
                                 .offset(y:yShift)
-                                .animation(.spring(response:0.56, dampingFraction:0.82), value:activeIndex)
-                                .animation(.easeOut(duration:0.18), value:isHovered)
+                                .animation(.spring(response:0.52, dampingFraction:0.86), value:activeIndex)
+                                .animation(.easeOut(duration:0.16), value:isHovered)
                                 .onHover{hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine)}
                                 .id(idx)
                             }
