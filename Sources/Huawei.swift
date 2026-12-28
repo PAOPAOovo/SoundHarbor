@@ -207,7 +207,20 @@ import WebKit
             guard signedIn else{throw Problem("请登录华为音乐")}
             let parts=arg.split(separator:"|",maxSplits:1).map(String.init)
             guard parts.count==2 else{throw Problem("歌单信息不完整")}
-            result=try await rpc.call("source.catalog.playlistDetail",["ref":["kind":"playlist","source":"huawei","id":parts[1],"playlistKind":parts[0]],"limit":50,"cursor":cursor])
+            let primary=parts[0]
+            let fallbacks:[String] = primary=="owned" ? ["collected"] : (primary=="collected" ? ["owned"] : ["collected","owned"])
+            var loaded:Fields?
+            var lastError:Error?
+            for kind in [primary]+fallbacks {
+                do{
+                    loaded=try await rpc.call("source.catalog.playlistDetail",["ref":["kind":"playlist","source":"huawei","id":parts[1],"playlistKind":kind],"limit":50,"cursor":cursor])
+                    break
+                }catch{
+                    lastError=error
+                }
+            }
+            guard let loaded else{throw lastError ?? Problem("无法加载该华为音乐歌单")}
+            result=loaded
         }else if op=="search" || op=="home"{
             guard !arg.isEmpty,arg.count<=180 else{throw Problem("请输入较短的歌名或歌手名")}
             result=try await rpc.call("source.catalog.search",["query":arg,"cursor":cursor,"limit":op=="home" ? 10 : 30])
