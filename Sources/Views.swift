@@ -286,6 +286,47 @@ struct SongRow:View{
     }
 }
 
+struct ArtistCard:View {
+    let artist:Artist
+    @EnvironmentObject var lib:Library
+    @State private var hover=false
+    var body:some View {
+        Button{lib.go(.artist(artist))}label:{
+            HStack(spacing:14){
+                Cover(url:artist.avatar,radius:30)
+                    .frame(width:58,height:58)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(subtleBorder,lineWidth:1))
+                    .shadow(color:.black.opacity(0.10),radius:5,y:2)
+                VStack(alignment:.leading,spacing:5){
+                    HStack(spacing:6){
+                        Text(artist.name).font(.system(size:15,weight:.semibold)).foregroundStyle(primaryInk).lineLimit(1)
+                        SourcePill(s:artist.source)
+                    }
+                    let info=[artist.songCount.map{"\($0) 首歌曲"},artist.albumCount.map{"\($0) 张专辑"}].compactMap{$0}.joined(separator:" · ")
+                    Text(info.isEmpty ? "查看全部热门歌曲" : info)
+                        .font(.system(size:12))
+                        .foregroundStyle(secondaryInk)
+                        .lineLimit(1)
+                }
+                Spacer(minLength:4)
+                Image(systemName:"chevron.right")
+                    .font(.system(size:12,weight:.semibold))
+                    .foregroundStyle(secondaryInk.opacity(hover ? 1:0.5))
+            }
+            .padding(.horizontal,16).padding(.vertical,12)
+            .frame(minWidth:260,maxWidth:310)
+            .background(hover ? cardHoverBG : cardBG, in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(hover ? accentInk.opacity(0.28) : subtleBorder, lineWidth:1))
+            .shadow(color:.black.opacity(hover ? 0.06:0.03),radius:hover ? 8:4,y:2)
+            .contentShape(RoundedRectangle(cornerRadius:14,style:.continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover{hover=$0}
+        .animation(.easeOut(duration:0.14),value:hover)
+    }
+}
+
 struct MixCard:View{
     let mix:Mix
     @EnvironmentObject var lib:Library
@@ -350,7 +391,7 @@ struct Feed:View {
     var home:Bool{lib.page == .home}
     var canLocalFilter:Bool{
         switch lib.page {
-        case .list,.mine,.likes,.recent:return true
+        case .list,.artist,.mine,.likes,.recent:return true
         default:return false
         }
     }
@@ -375,8 +416,22 @@ struct Feed:View {
             if lib.huaweiHome{HuaweiHub().padding(.bottom,22)}
             else if home{PageHeading().padding(.bottom,22)}
             else if lib.page != .accounts{
-                HStack(spacing:14){
-                    Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2)
+                HStack(spacing:16){
+                    if case .artist(let a)=lib.page {
+                        Cover(url:a.avatar,radius:36).frame(width:72,height:72).clipShape(Circle())
+                            .overlay(Circle().stroke(subtleBorder,lineWidth:1))
+                            .shadow(color:.black.opacity(0.10),radius:8,y:3)
+                        VStack(alignment:.leading,spacing:5){
+                            HStack(spacing:8){
+                                Text(a.name).font(.system(size:28,weight:.bold)).foregroundStyle(primaryInk).lineLimit(1)
+                                SourcePill(s:a.source)
+                            }
+                            let stats=[a.songCount.map{"\($0) 首歌曲"},a.albumCount.map{"\($0) 张专辑"}].compactMap{$0}.joined(separator:" · ")
+                            Text(stats.isEmpty ? "艺人热门歌曲" : stats).font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                        }
+                    }else{
+                        Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2)
+                    }
                     if case .list(let currentMix)=lib.page {
                         if currentMix.id.hasPrefix("local:") {
                             Button("删除歌单"){
@@ -430,6 +485,18 @@ struct Feed:View {
                             }
                         }
                     }.padding(.bottom,18)
+                }
+                if lib.page.op=="search", !lib.matchedArtists.isEmpty {
+                    VStack(alignment:.leading,spacing:12){
+                        Text("艺人").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                        ScrollView(.horizontal,showsIndicators:false){
+                            HStack(spacing:14){
+                                ForEach(lib.matchedArtists.prefix(6),id:\.key){a in
+                                    ArtistCard(artist:a)
+                                }
+                            }
+                        }
+                    }.padding(.bottom,24)
                 }
                 if !mixes.isEmpty{
                     if home{
@@ -501,7 +568,7 @@ struct Feed:View {
                         Button("加载更多"){lib.refresh(append:true)}.buttonStyle(ActionStyle()).frame(maxWidth:.infinity).padding(.top,20)
                     }
                 }
-                if mixes.isEmpty && tracks.isEmpty {empty}
+                if mixes.isEmpty && tracks.isEmpty && lib.matchedArtists.isEmpty {empty}
             }
         }.padding(.horizontal,28).padding(.bottom,36).padding(.top,6)
     }

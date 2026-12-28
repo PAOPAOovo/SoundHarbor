@@ -11,7 +11,7 @@ struct LocalPlaylist:Codable,Identifiable,Hashable {
     var asMix:Mix {Mix(id:"local:\(id)",source:.netease,name:name,cover:cover)}
 }
 enum Page:Equatable {
-    case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),appleWeb
+    case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),artist(Artist),appleWeb
     var title:String {
         switch self {
         case .home:return "发现音乐"
@@ -24,14 +24,19 @@ enum Page:Equatable {
         case .mine:return "我的歌单"
         case .daily:return "每日推荐"
         case let .list(l):return l.name
+        case let .artist(a):return a.name
         }
     }
     var op:String? {
-        switch self {case .home:return "home";case .search:return "search";case .daily:return "daily";case .mine:return "mine";case .list:return "playlist";default:return nil}
+        switch self {case .home:return "home";case .search:return "search";case .daily:return "daily";case .mine:return "mine";case .list:return "playlist";case .artist:return "artist";default:return nil}
     }
-    var arg:String {switch self{case .search(let q):return q;case .list(let l):return l.id;default:return ""}}
+    var arg:String {switch self{case .search(let q):return q;case .list(let l):return l.id;case .artist(let a):return a.id;default:return ""}}
     static func ==(a:Self,b:Self)->Bool{a.title==b.title && a.op==b.op && a.arg==b.arg && a.owner==b.owner}
-    var owner:Service? {if case .list(let m)=self{return m.source};return nil}
+    var owner:Service? {
+        if case .list(let m)=self{return m.source}
+        if case .artist(let a)=self{return a.source}
+        return nil
+    }
 }
 func blended<T>(_ groups:[[T]])->[T]{
     var result=[T]()
@@ -184,6 +189,7 @@ func clock(_ sec:Double)->String {
         return list.filter{filter==nil || $0.source==filter}
     }
     var mixes:[Mix] {unique(blended(order.map{results[$0]?.playlists ?? []}),\.key)}
+    var matchedArtists:[Artist] {unique(blended(order.map{results[$0]?.artists ?? []}),\.key)}
     var more:Bool {order.contains{results[$0]?.more==true}}
     var isApple:Bool {current?.source == .apple}
     var connected:[Service]{sources.filter{accounts[$0] != nil}}
@@ -324,7 +330,7 @@ func clock(_ sec:Double)->String {
         for s in targets {
             let arg=s == .huawei && op=="home" ? featuredArtist : argument
             let cursor=append ? (results[s]?.cursor ?? "") : ""
-            let offset=append ? (offsets[s] ?? 0)+(op=="playlist" ? 50:30) : 0
+            let offset=append ? (offsets[s] ?? 0)+((op=="playlist" || op=="artist") ? 50:30) : 0
             Task{
                 do{
                     var r:Reply
@@ -341,6 +347,7 @@ func clock(_ sec:Double)->String {
                         let old=results[s]?.tracks ?? []
                         r.tracks=unique(old+(r.tracks ?? []),\.key)
                         if r.playlists == nil { r.playlists = results[s]?.playlists }
+                        if r.artists == nil { r.artists = results[s]?.artists }
                         if old.count==r.tracks?.count {r.more=false}
                     }
                     results[s]=r;offsets[s]=offset;errors[s]=nil

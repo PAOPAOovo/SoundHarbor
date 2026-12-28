@@ -109,14 +109,21 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
  case 'search':{
    if(!arg.trim()||arg.length>180)return fail('请输入较短的歌名或歌手名')
    if(offset===0){
-     const [data,pl]=await Promise.all([
+     const [data,pl,ar]=await Promise.all([
        p.search(arg,'song',0,30),
-       p.search(arg,'playlist',0,10).catch(()=>({items:[]}))
+       p.search(arg,'playlist',0,10).catch(()=>({items:[]})),
+       p.search(arg,'artist',0,4).catch(()=>({items:[]}))
      ])
-     return {...resultTracks(data.items),playlists:resultPlaylists(pl.items||[]).slice(0,10),more:data.hasMore}
+     const artists=(ar.items||[]).filter((a:any)=>a&&a.id&&a.name).slice(0,4)
+     return {...resultTracks(data.items),playlists:resultPlaylists(pl.items||[]).slice(0,10),artists,more:data.hasMore}
    }
    const data=await p.search(arg,'song',offset,30)
    return {...resultTracks(data.items),more:data.hasMore}
+ }
+ case 'artist':{
+   if(!validId(s,'artist',arg)) return fail('艺人标识无效')
+   const data=await p.artistSongs(arg,offset,50)
+   return {...resultTracks(data.items||[]),more:data.hasMore}
  }
  case 'home': return await loadHome(s,p)
  case 'daily': return await loadDaily(s,p)
