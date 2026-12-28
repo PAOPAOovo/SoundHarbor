@@ -145,12 +145,53 @@ private struct TonearmView:View {
     }
 }
 
+private struct LyricYKey:PreferenceKey {
+    static var defaultValue:[Int:CGFloat] = [:]
+    static func reduce(value:inout [Int:CGFloat], nextValue:()->[Int:CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith:{ _, new in new })
+    }
+}
+
+private struct ScrollWheelOverlay:NSViewRepresentable {
+    var onScroll:(CGFloat)->Void
+    func makeNSView(context:Context)->WheelView {
+        let v=WheelView()
+        v.onScroll=onScroll
+        return v
+    }
+    func updateNSView(_ nsView:WheelView,context:Context){ nsView.onScroll=onScroll }
+    final class WheelView:NSView {
+        var onScroll:((CGFloat)->Void)?
+        private var monitor:Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let m=monitor{NSEvent.removeMonitor(m);monitor=nil}
+            guard window != nil else{return}
+            monitor=NSEvent.addLocalMonitorForEvents(matching:.scrollWheel){[weak self] event in
+                guard let self, let win=self.window, event.window===win else{return event}
+                let pt=self.convert(event.locationInWindow,from:nil)
+                if self.bounds.contains(pt) {
+                    let dy=event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 14
+                    self.onScroll?(dy)
+                    return nil
+                }
+                return event
+            }
+        }
+        deinit { if let m=monitor{NSEvent.removeMonitor(m)} }
+    }
+}
+
 struct NowPlayingView:View {
     @EnvironmentObject var lib:Library
     let track:Track
     @State private var moving=false
     @State private var pos=0.0
     @State private var hoveredLine:Int?
+    @State private var lineMidY=[Int:CGFloat]()
+    @State private var manualOffset:CGFloat=0
+    @State private var manualBrowsing=false
+    @State private var resumeTask:Task<Void,Never>?
 
     private var hiResCover:URL? {
         guard var raw=track.cover?.replacingOccurrences(of:"http://",with:"https://"),!raw.isEmpty else{return nil}
@@ -162,15 +203,17 @@ struct NowPlayingView:View {
         return URL(string:raw)
     }
 
-    private var activeIndex:Int {
+    private func indexAt(_ t:Double) -> Int {
         guard !lib.lyrics.isEmpty else{return -1}
-        let t=lib.time + 0.16
         var idx = -1
         for (i,line) in lib.lyrics.enumerated() {
             if line.time <= t {idx=i} else {break}
         }
         return idx
     }
+
+    private var activeIndex:Int { indexAt(lib.time + 0.14) }
+    private var scrollIndex:Int { max(0, indexAt(lib.time + 0.50)) }
 
     var body:some View {
         VStack(spacing:0) {
@@ -389,16 +432,25 @@ struct NowPlayingView:View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             }else{
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators:false) {
+                GeometryReader { geo in
+                    let focusY = geo.size.height * 0.44
+                    let targetMid = lineMidY[scrollIndex] ?? lineMidY[0] ?? 0
+                    let autoY = focusY - targetMid
+                    let totalMaxY = (lineMidY.values.max() ?? 0)
+                    let minY = focusY - totalMaxY - 40
+                    let maxY = focusY + 40
+                    let currentY = manualBrowsing ? min(maxY, max(minY, manualOffset)) : autoY
+
+                    ZStack(alignment:.top) {
                         VStack(spacing:22) {
-                            Spacer().frame(height:130)
                             ForEach(Array(lib.lyrics.enumerated()),id:\.offset) { idx, line in
                                 let isActive = idx == activeIndex
                                 let isHovered = hoveredLine == idx
                                 let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
-                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.85 : (dist == 1 ? 0.48 : (dist == 2 ? 0.30 : 0.18)))
+                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.86 : (dist == 1 ? 0.48 : (dist == 2 ? 0.30 : 0.18)))
                                 Button{
+                                    manualBrowsing=false
+                                    resumeTask?.cancel()
                                     if line.time > 0 {lib.seek(line.time)}
                                 }label:{
                                     VStack(spacing:6) {
@@ -427,11 +479,37 @@ struct NowPlayingView:View {
                                 .animation(.easeInOut(duration:0.42), value:isActive)
                                 .animation(.easeOut(duration:0.16), value:isHovered)
                                 .onHover{hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine)}
-                                .id(idx)
+                                .background(
+                                    GeometryReader { rowGeo in
+                                        Color.clear.preference(key:LyricYKey.self, value:[idx: rowGeo.frame(in:.named("lyricsStack")).midY])
+                                    }
+                                )
                             }
-                            Spacer().frame(height:160)
                         }
+                        .coordinateSpace(name:"lyricsStack")
+                        .onPreferenceChange(LyricYKey.self) { vals in
+                            if !vals.isEmpty { lineMidY = vals }
+                        }
+                        .offset(y:currentY)
+                        .animation(manualBrowsing ? nil : .spring(response:0.72, dampingFraction:0.88), value:scrollIndex)
+                        .animation(.spring(response:0.65, dampingFraction:0.88), value:manualBrowsing)
                     }
+                    .frame(width:geo.size.width, height:geo.size.height, alignment:.top)
+                    .clipped()
+                    .background(
+                        ScrollWheelOverlay { dy in
+                            if !manualBrowsing {
+                                manualOffset = autoY
+                                manualBrowsing = true
+                            }
+                            manualOffset = min(maxY, max(minY, manualOffset + dy))
+                            resumeTask?.cancel()
+                            resumeTask = Task {
+                                try? await Task.sleep(for:.seconds(3.2))
+                                if !Task.isCancelled { manualBrowsing = false }
+                            }
+                        }
+                    )
                     .mask(
                         LinearGradient(
                             stops:[
@@ -443,16 +521,8 @@ struct NowPlayingView:View {
                             startPoint:.top,endPoint:.bottom
                         )
                     )
-                    .onChange(of:activeIndex) { _, newIdx in
-                        guard newIdx >= 0 else{return}
-                        withAnimation(.easeInOut(duration:0.55)) {
-                            proxy.scrollTo(newIdx, anchor:.center)
-                        }
-                    }
-                    .onAppear {
-                        if activeIndex >= 0 {
-                            proxy.scrollTo(activeIndex, anchor:.center)
-                        }
+                    .onChange(of:track.key) { _, _ in
+                        lineMidY=[:]; manualBrowsing=false; resumeTask?.cancel()
                     }
                 }
             }
