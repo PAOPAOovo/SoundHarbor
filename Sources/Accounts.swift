@@ -158,6 +158,14 @@ struct PreferencesPanel:View{
                     ForEach(MixMode.allCases){m in Text(m.title).tag(m)}
                 }.labelsHidden().pickerStyle(.segmented).frame(width:214)
             }
+            HStack{
+                VStack(alignment:.leading,spacing:2){
+                    Text("同步听歌记录").font(.system(size:14,weight:.medium))
+                    Text("播放满 30 秒后上报至网易云 / 华为音乐，优化每日推荐与年度报告").font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(2)
+                }
+                Spacer()
+                Toggle("",isOn:$lib.syncHistory).labelsHidden().toggleStyle(.switch)
+            }
             Divider()
             HStack{
                 VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}

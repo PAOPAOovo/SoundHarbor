@@ -7,8 +7,10 @@ async function run(){
     entryPoints:['Bridge/worker.ts'],platform:'node',format:'cjs',bundle:true,outfile:'build/test-host.cjs',
     plugins:[{name:'isolation',setup(build){
       build.onResolve({filter:/^catalog\/(qq|netease)\/provider/},args=>({path:args.path,namespace:'fake'}))
+      build.onResolve({filter:/^catalog\/netease\/client$/},args=>({path:args.path,namespace:'fakeclient'}))
       build.onResolve({filter:/^catalog\/ids/},()=>({path:path.resolve('../cocomusic/src/server/music/ids.ts')}))
       build.onResolve({filter:/^memory$/},()=>({path:path.resolve('Bridge/memory.ts')}))
+      build.onLoad({filter:/.*/,namespace:'fakeclient'},()=>({contents:'export const neteaseRequest=async()=>({})'}))
       build.onLoad({filter:/.*/,namespace:'fake'},args=>{
         const s=args.path.split('/')[1]
         return {contents:`

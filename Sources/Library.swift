@@ -142,6 +142,7 @@ func clock(_ sec:Double)->String {
     @Published var duration=0.0
     @Published var quality="exhigh"
     @Published var mixMode:MixMode = .smart {didSet{prefs.set(mixMode.rawValue,forKey:"mixMode");if mixMode == .off{cancelPrefetch();cancelCrossfade()}}}
+    @Published var syncHistory=true {didSet{prefs.set(syncHistory,forKey:"syncHistory")}}
     @Published var mixingBadge=""
     @Published var volume=0.78 {didSet{if !crossfadeActive{player.volume=Float(volume)};prefs.set(volume,forKey:"volume")}}
     @Published var repeatOne=false
@@ -155,6 +156,7 @@ func clock(_ sec:Double)->String {
     private var mixTimer:Timer?
     private var crossfadeActive=false
     private var currentURL:URL?
+    private var reportedPlay=""
     private var prefetchTask:Task<Void,Never>?
     private var prefetchKey:String?
     private struct Prefetched {
@@ -201,6 +203,7 @@ func clock(_ sec:Double)->String {
             likes=restore("likes");savedMixes=restoreMixes("savedMixes");customLists=restoreCustomLists("customLists");recent=restore("recent")
             quality=prefs.string(forKey:"quality") ?? "exhigh"
             if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
+            if prefs.object(forKey:"syncHistory") != nil {syncHistory=prefs.bool(forKey:"syncHistory")}
             volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
         }
         player.volume=Float(volume)
@@ -809,6 +812,15 @@ func clock(_ sec:Double)->String {
             started=true
             recent=Array(([t]+recent.filter{$0.key != t.key}).prefix(150))
             save(recent,"recent")
+        }
+        if syncHistory && !catalog.check && (t.source == .netease || t.source == .huawei) && accounts[t.source] != nil {
+            let token="\(playID)-\(t.key)"
+            let threshold = duration > 20 ? min(30.0, duration * 0.5) : 15.0
+            if reportedPlay != token && pos >= threshold {
+                reportedPlay=token
+                let secs=max(15, Int(duration > 0 ? duration : pos))
+                Task{ _ = try? await catalog.request(t.source,"scrobble",t.id,offset:secs,track:t) }
+            }
         }
         if !isApple && mixMode != .off && !repeatOne && duration > 20 && pos.isFinite {
             let remaining = duration - pos

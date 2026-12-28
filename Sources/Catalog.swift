@@ -148,7 +148,7 @@ enum Vault {
         }
     }
     func request(_ s:Service,_ op:String,_ arg:String="",offset:Int=0,quality:String="exhigh",cursor:String="",track:Track?=nil)async throws->Reply{
-        if s == .huawei{return try await huawei.request(op,arg,cursor:cursor,quality:quality,track:track)}
+        if s == .huawei{return try await huawei.request(op,arg,offset:offset,cursor:cursor,quality:quality,track:track)}
         if s == .apple {return try await AppleCatalog.query(op,arg)}
         if let startError{throw Problem(startError)}
         serial+=1

@@ -1,4 +1,5 @@
 import {neteaseProvider} from 'catalog/netease/provider'
+import {neteaseRequest} from 'catalog/netease/client'
 import {qqProvider} from 'catalog/qq/provider'
 import {validId} from 'catalog/ids'
 import {createInterface} from 'node:readline'
@@ -160,6 +161,14 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
    if(!validId(s,'song',arg))return fail('曲目标识无效')
    const l=await p.lyrics(arg)
    return {lyrics:(l?.lines||[]).map((x:any)=>({time:Number(x.time)||0,text:String(x.text||''),translation:x.translation?String(x.translation):undefined})).filter((x:any)=>x.text.trim())}
+ }
+ case 'scrobble':{
+   if(s!=='netease'||!session.get('netease')||!validId('netease','song',arg))return {}
+   const secs=Math.max(15,Math.min(3600,Math.round(Number(offset)||30)))
+   await neteaseRequest('/feedback/weblog',{
+     logs:JSON.stringify([{action:'play',json:{download:0,end:'playend',id:Number(arg),sourceId:'',time:secs,type:'song',wifi:0}}])
+   }).catch(()=>{})
+   return {}
  }
  default:return fail('不支持的操作')
  }

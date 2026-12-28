@@ -173,7 +173,7 @@ import WebKit
         guard let url=resource(body["url"]) else{throw Problem("华为音乐未提供可用的安全播放地址")}
         return Reply(url:url,level:body["quality"] as? String)
     }
-    func request(_ op:String,_ arg:String,cursor:String="",quality:String="exhigh",track:Track?=nil)async throws->Reply{
+    func request(_ op:String,_ arg:String,offset:Int=0,cursor:String="",quality:String="exhigh",track:Track?=nil)async throws->Reply{
         let rpc=try connection()
         if op=="logout" {
             _ = try? await rpc.call("source.auth.logout",timeout:4)
@@ -193,6 +193,15 @@ import WebKit
                 return Mix(id:kind+"|"+id,source:.huawei,name:name,cover:Self.resource(v["coverUrl"]))
             }
             return Reply(playlists:mixes)
+        }
+        if op=="scrobble"{
+            guard signedIn,let track,track.source == .huawei else{return Reply()}
+            let secs=max(15,min(3600,offset>0 ? offset : Int(track.duration ?? 60)))
+            var item:Fields=["source":"huawei","id":track.id,"title":track.title]
+            if !track.artist.isEmpty{item["artists"]=[["name":track.artist]]}
+            if let d=track.duration{item["durationSeconds"]=d}
+            _ = try? await rpc.call("source.manage.reportHistory",["track":item,"listenedSeconds":secs],timeout:10)
+            return Reply()
         }
         if op=="lyrics"{
             guard signedIn else{return Reply(lyrics:[])}
