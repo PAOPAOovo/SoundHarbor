@@ -247,6 +247,8 @@ struct SongRow:View{
                 IconButton(liked ? "heart.fill":"heart",liked ? "取消喜欢":"喜欢",liked,size:13.5){lib.toggleLike(t)}
                     .opacity(liked || hover || active ? 1 : 0.35)
                 if !browse{
+                    IconButton("folder.badge.plus","添加到歌单",size:13.5){lib.pendingAddTrack=t}
+                        .opacity(hover || active ? 1 : 0.35)
                     IconButton("text.badge.plus","加入队列",size:13.5){lib.add(t)}
                         .opacity(hover || active ? 1 : 0.35)
                 }else{
@@ -272,7 +274,13 @@ struct SongRow:View{
             Button("搜索其他版本"){lib.go(.search(t.title+" "+t.artist))}
             Button("搜索 "+t.artist){lib.go(.search(t.artist))}
             Button(liked ? "取消喜欢":"加入喜欢"){lib.toggleLike(t)}
-            if !browse{Button("加入播放队列"){lib.add(t)}}
+            if !browse{
+                Button("添加到歌单…"){lib.pendingAddTrack=t}
+                Button("加入播放队列"){lib.add(t)}
+            }
+            if case .list(let m)=lib.page,m.id.hasPrefix("local:"){
+                Button("从此歌单移除"){lib.removeTrack(t,fromCustomList:String(m.id.dropFirst(6)))}
+            }
             if lib.page == .queue{Button("从队列移除"){lib.queue.removeAll{$0.key==t.key}}}
         }
     }
@@ -307,8 +315,13 @@ struct MixCard:View{
                         .multilineTextAlignment(.leading)
                         .frame(minHeight:18,alignment:.topLeading)
                     HStack(spacing:5){
-                        Circle().fill(mix.source.tint).frame(width:6,height:6)
-                        Text(mix.source.short).font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                        if mix.id.hasPrefix("local:"){
+                            Circle().fill(accentInk).frame(width:6,height:6)
+                            Text("自建歌单").font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                        }else{
+                            Circle().fill(mix.source.tint).frame(width:6,height:6)
+                            Text(mix.source.short).font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                        }
                     }
                 }
             }
@@ -320,8 +333,12 @@ struct MixCard:View{
             .animation(.easeOut(duration:0.16),value:hover)
             .help(mix.name)
             .contextMenu{
-                let saved=lib.isMixSaved(mix)
-                Button(saved ? "取消收藏歌单":"收藏到我的歌单"){lib.toggleSaveMix(mix)}
+                if mix.id.hasPrefix("local:"){
+                    Button("删除此自建歌单"){lib.deleteCustomList(String(mix.id.dropFirst(6)))}
+                }else{
+                    let saved=lib.isMixSaved(mix)
+                    Button(saved ? "取消收藏歌单":"收藏到我的歌单"){lib.toggleSaveMix(mix)}
+                }
             }
     }
 }
@@ -345,8 +362,9 @@ struct Feed:View {
         let q=localFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         let rawTracks=lib.tracks
         let platformMixes=lib.mixes
+        let customMixes = (lib.page == .mine && lib.filter == nil) ? lib.customLists.map(\.asMix) : []
         let savedFiltered = lib.page == .mine ? lib.savedMixes.filter{lib.filter == nil || $0.source == lib.filter} : []
-        let rawMixes = lib.page == .mine ? unique(savedFiltered + platformMixes, \.key) : platformMixes
+        let rawMixes = lib.page == .mine ? unique(customMixes + savedFiltered + platformMixes, \.key) : platformMixes
         let tracks = (!q.isEmpty && canLocalFilter && lib.page != .mine) ? rawTracks.filter{
             $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || ($0.album?.lowercased().contains(q) ?? false)
         } : rawTracks
@@ -360,10 +378,17 @@ struct Feed:View {
                 HStack(spacing:14){
                     Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2)
                     if case .list(let currentMix)=lib.page {
-                        let saved=lib.isMixSaved(currentMix)
-                        Button{lib.toggleSaveMix(currentMix)}label:{
-                            Label(saved ? "已收藏":"收藏歌单",systemImage:saved ? "bookmark.fill":"bookmark")
-                        }.buttonStyle(ActionStyle(strong:saved))
+                        if currentMix.id.hasPrefix("local:") {
+                            Button("删除歌单"){
+                                lib.deleteCustomList(String(currentMix.id.dropFirst(6)))
+                                lib.go(.mine)
+                            }.buttonStyle(ActionStyle())
+                        }else{
+                            let saved=lib.isMixSaved(currentMix)
+                            Button{lib.toggleSaveMix(currentMix)}label:{
+                                Label(saved ? "已收藏":"收藏歌单",systemImage:saved ? "bookmark.fill":"bookmark")
+                            }.buttonStyle(ActionStyle(strong:saved))
+                        }
                     }
                     Spacer()
                     if canLocalFilter && (!rawTracks.isEmpty || !rawMixes.isEmpty){
@@ -678,5 +703,79 @@ struct Root:View{
         }
         .sheet(isPresented:$lib.showSettings){PreferencesPanel().environmentObject(lib)}
         .sheet(item:$lib.signIn,onDismiss:{lib.dismissLogin()}){s in LoginPanel(s:s).environmentObject(lib)}
+        .sheet(item:$lib.pendingAddTrack){t in AddToPlaylistSheet(track:t).environmentObject(lib)}
+    }
+}
+
+struct AddToPlaylistSheet:View {
+    @EnvironmentObject var lib:Library
+    let track:Track
+    @State private var newName=""
+    @Environment(\.dismiss) var dismiss
+    var body:some View {
+        VStack(alignment:.leading,spacing:18){
+            HStack{
+                Text("添加到歌单").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                Spacer()
+                IconButton("xmark","关闭"){dismiss()}.keyboardShortcut(.cancelAction)
+            }
+            HStack(spacing:10){
+                Cover(url:track.cover,radius:7).frame(width:40,height:40)
+                VStack(alignment:.leading,spacing:2){
+                    Text(track.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1)
+                    Text(track.artist+" · "+track.source.short).font(.system(size:12)).foregroundStyle(secondaryInk).lineLimit(1)
+                }
+            }
+            HStack(spacing:8){
+                TextField("新建歌单名称…",text:$newName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size:13))
+                    .padding(.horizontal,12).frame(height:34)
+                    .background(cardBG,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).stroke(hairline,lineWidth:1))
+                    .onSubmit{
+                        lib.createCustomList(newName,initial:track)
+                        dismiss()
+                    }
+                Button("新建并加入"){
+                    lib.createCustomList(newName,initial:track)
+                    dismiss()
+                }.buttonStyle(ActionStyle(strong:true))
+            }
+            if !lib.customLists.isEmpty{
+                Divider()
+                ScrollView{
+                    VStack(spacing:6){
+                        ForEach(lib.customLists){pl in
+                            Button{
+                                lib.addTrack(track,toCustomList:pl.id)
+                                dismiss()
+                            }label:{
+                                HStack(spacing:12){
+                                    Cover(url:pl.cover,radius:7).frame(width:38,height:38)
+                                    VStack(alignment:.leading,spacing:2){
+                                        Text(pl.name).font(.system(size:13.5,weight:.medium)).foregroundStyle(primaryInk).lineLimit(1)
+                                        Text("\(pl.tracks.count) 首歌曲").font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                                    }
+                                    Spacer()
+                                    if pl.tracks.contains(where:{$0.key==track.key}){
+                                        Text("已加入").font(.system(size:11)).foregroundStyle(secondaryInk)
+                                    }else{
+                                        Image(systemName:"plus.circle.fill").font(.system(size:16)).foregroundStyle(accentInk)
+                                    }
+                                }
+                                .padding(.horizontal,10).padding(.vertical,8)
+                                .background(cardBG,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).stroke(subtleBorder,lineWidth:0.8))
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }.frame(maxHeight:220)
+            }
+        }
+        .padding(24)
+        .frame(width:380)
+        .background(mainBG)
     }
 }

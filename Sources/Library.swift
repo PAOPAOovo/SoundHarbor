@@ -3,6 +3,13 @@ import AVFoundation
 import MusicKit
 import Combine
 
+struct LocalPlaylist:Codable,Identifiable,Hashable {
+    var id:String
+    var name:String
+    var tracks:[Track]
+    var cover:String? {tracks.first?.cover}
+    var asMix:Mix {Mix(id:"local:\(id)",source:.netease,name:name,cover:cover)}
+}
 enum Page:Equatable {
     case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),appleWeb
     var title:String {
@@ -119,6 +126,8 @@ func clock(_ sec:Double)->String {
     @Published var loaders=Set<Service>()
     @Published var likes=[Track]()
     @Published var savedMixes=[Mix]()
+    @Published var customLists=[LocalPlaylist]()
+    @Published var pendingAddTrack:Track?
     @Published var recent=[Track]()
     @Published var queue=[Track]()
     @Published var current:Track?
@@ -167,6 +176,9 @@ func clock(_ sec:Double)->String {
         case .likes:list=likes
         case .recent:list=recent
         case .queue:list=queue
+        case .list(let m) where m.id.hasPrefix("local:"):
+            let lid=String(m.id.dropFirst(6))
+            return customLists.first(where:{$0.id==lid})?.tracks ?? []
         default:return unique(blended(order.map{results[$0]?.tracks ?? []}),\.key)
         }
         return list.filter{filter==nil || $0.source==filter}
@@ -180,7 +192,7 @@ func clock(_ sec:Double)->String {
     init(){
         prefs=catalog.check ? UserDefaults(suiteName:"org.soundharbor.smoke")! : .standard
         if !catalog.check {
-            likes=restore("likes");savedMixes=restoreMixes("savedMixes");recent=restore("recent")
+            likes=restore("likes");savedMixes=restoreMixes("savedMixes");customLists=restoreCustomLists("customLists");recent=restore("recent")
             quality=prefs.string(forKey:"quality") ?? "exhigh"
             if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
             volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
@@ -195,7 +207,7 @@ func clock(_ sec:Double)->String {
             self.notify("华为音乐插件已退出，请重新启用")
         }
         catalog.notice={ [weak self] in self?.notify($0)}
-        tick=Timer.publish(every:0.5,on:.main,in:.common).autoconnect().sink{[weak self] _ in self?.update()}
+        tick=Timer.publish(every:0.2,on:.main,in:.common).autoconnect().sink{[weak self] _ in self?.update()}
     }
     func start(){
         featuredArtist=artists[(Calendar.current.ordinality(of:.day,in:.year,for:Date()) ?? 0)%artists.count]
@@ -224,6 +236,41 @@ func clock(_ sec:Double)->String {
     private func restoreMixes(_ key:String)->[Mix]{
         guard let d=prefs.data(forKey:key) else{return []}
         return (try? JSONDecoder().decode([Mix].self,from:d)) ?? []
+    }
+    private func restoreCustomLists(_ key:String)->[LocalPlaylist]{
+        guard let d=prefs.data(forKey:key) else{return []}
+        return (try? JSONDecoder().decode([LocalPlaylist].self,from:d)) ?? []
+    }
+    func saveCustomLists(){if !catalog.check{prefs.set(try? JSONEncoder().encode(customLists),forKey:"customLists")}}
+    @discardableResult
+    func createCustomList(_ name:String,initial:Track?=nil)->LocalPlaylist{
+        let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        let title=trimmed.isEmpty ? "新建歌单 \(customLists.count+1)" : trimmed
+        let pl=LocalPlaylist(id:UUID().uuidString,name:title,tracks:initial.map{[$0]} ?? [])
+        customLists.insert(pl,at:0)
+        saveCustomLists()
+        notify(initial != nil ? "已创建「\(title)」并加入歌曲" : "已创建歌单「\(title)」")
+        return pl
+    }
+    func addTrack(_ t:Track,toCustomList id:String){
+        guard let idx=customLists.firstIndex(where:{$0.id==id}) else{return}
+        if customLists[idx].tracks.contains(where:{$0.key==t.key}){
+            notify("该歌曲已在「\(customLists[idx].name)」中")
+            return
+        }
+        customLists[idx].tracks.insert(t,at:0)
+        saveCustomLists()
+        notify("已加入歌单「\(customLists[idx].name)」")
+    }
+    func removeTrack(_ t:Track,fromCustomList id:String){
+        guard let idx=customLists.firstIndex(where:{$0.id==id}) else{return}
+        customLists[idx].tracks.removeAll{$0.key==t.key}
+        saveCustomLists()
+    }
+    func deleteCustomList(_ id:String){
+        customLists.removeAll{$0.id==id}
+        saveCustomLists()
+        notify("已删除本机歌单")
     }
     func save(_ items:[Track],_ key:String){if !catalog.check{prefs.set(try? JSONEncoder().encode(items),forKey:key)}}
     func saveMixes(_ items:[Mix],_ key:String){if !catalog.check{prefs.set(try? JSONEncoder().encode(items),forKey:key)}}
@@ -265,6 +312,7 @@ func clock(_ sec:Double)->String {
         let g=generation,key=cacheKey
         if !append {loaders=[];errors=[:];results=[:];offsets=[:]}
         guard let op=page.op,!needsPlugin else{return}
+        if case .list(let m)=page,m.id.hasPrefix("local:"){return}
         if !force,!append,let (data,date)=cached[key],Date().timeIntervalSince(date)<300{
             results=data;return
         }
@@ -511,10 +559,11 @@ func clock(_ sec:Double)->String {
                 // If primary platform returned no lyrics, gracefully fetch synced lyrics from NetEase or QQ.
                 if lines.isEmpty {
                     let baseTitle=Self.stripMeta(t.title)
-                    let kw=(baseTitle.isEmpty ? t.title : baseTitle)+" "+t.artist
+                    let firstArtist=t.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first?.trimmingCharacters(in:.whitespaces) ?? t.artist
+                    let kw=(baseTitle.isEmpty ? t.title : baseTitle)+" "+firstArtist
                     for alt in [Service.netease, .qq] where alt != t.source {
                         if let hits=try? await catalog.request(alt,"search",kw).tracks {
-                            if let best=hits.prefix(8).map({(Self.matchScore(origin:t,candidate:$0),$0)}).filter({$0.0>=50}).max(by:{$0.0<$1.0})?.1,
+                            if let best=hits.prefix(10).map({(Self.matchScore(origin:t,candidate:$0),$0)}).filter({$0.0>=40}).max(by:{$0.0<$1.0})?.1,
                                let altLines=try? await catalog.request(alt,"lyrics",best.id,track:best).lyrics,
                                !altLines.isEmpty {
                                 lines=altLines
@@ -524,7 +573,7 @@ func clock(_ sec:Double)->String {
                     }
                 }
                 try Task.checkCancellation()
-                lyricsCache[key]=lines
+                if !lines.isEmpty{lyricsCache[key]=lines}
                 if self.current?.key==key{self.lyrics=lines}
             }catch{
                 if self.current?.key==key{self.lyrics=[]}

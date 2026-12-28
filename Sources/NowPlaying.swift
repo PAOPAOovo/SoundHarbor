@@ -1,5 +1,150 @@
 import SwiftUI
 
+struct TurntableView:View {
+    let coverURL:String?
+    let playing:Bool
+    let size:CGFloat
+
+    @State private var baseAngle:Double = 0
+    @State private var spinStart:Date? = nil
+    private let degreesPerSecond:Double = 24.0 // ~15s per revolution, calm & realistic
+
+    private func currentAngle(at date:Date) -> Double {
+        guard playing, let start = spinStart else { return baseAngle }
+        return baseAngle + date.timeIntervalSince(start) * degreesPerSecond
+    }
+
+    var body:some View {
+        ZStack(alignment:.topTrailing) {
+            // Platter + spinning vinyl disc
+            TimelineView(.animation(minimumInterval:1.0/30.0, paused:!playing)) { timeline in
+                let angle = currentAngle(at:timeline.date)
+                ZStack {
+                    // Subtle frosted platter halo
+                    Circle()
+                        .fill(Color.white.opacity(0.06))
+                        .frame(width:size + 18, height:size + 18)
+                        .overlay(Circle().stroke(Color.white.opacity(0.10), lineWidth:1))
+
+                    // Spinning black vinyl + grooves + center album label
+                    ZStack {
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors:[Color(white:0.14),Color(white:0.05),Color(white:0.09),Color(white:0.03)],
+                                    center:.center, startRadius:size * 0.22, endRadius:size * 0.5
+                                )
+                            )
+                        // Fine concentric vinyl grooves
+                        ForEach(0..<14, id:\.self) { i in
+                            Circle()
+                                .stroke(Color.white.opacity(i % 3 == 0 ? 0.09 : 0.035), lineWidth:0.6)
+                                .padding(size * (0.04 + 0.017 * CGFloat(i)))
+                        }
+                        // Circular album cover in center
+                        Cover(url:coverURL, radius:size * 0.30)
+                            .frame(width:size * 0.60, height:size * 0.60)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Color.black.opacity(0.7), lineWidth:4))
+                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth:0.8))
+
+                        // Center spindle hole
+                        Circle()
+                            .fill(Color(white:0.12))
+                            .frame(width:16, height:16)
+                            .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth:1.2))
+                    }
+                    .frame(width:size, height:size)
+                    .rotationEffect(.degrees(angle))
+
+                    // Stationary realistic vinyl light reflection sheen
+                    Circle()
+                        .fill(
+                            AngularGradient(
+                                colors:[
+                                    .clear, .white.opacity(0.11), .clear, .clear,
+                                    .white.opacity(0.08), .clear, .clear
+                                ],
+                                center:.center
+                            )
+                        )
+                        .frame(width:size, height:size)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color:.black.opacity(0.55), radius:26, y:14)
+            }
+            .padding(.top, 26)
+            .padding(.trailing, 18)
+
+            // Realistic metallic Tonearm (唱针)
+            TonearmView(length:size * 0.54)
+                .rotationEffect(.degrees(playing ? 4 : -26), anchor:UnitPoint(x:0.5, y:0.12))
+                .animation(.spring(response:0.58, dampingFraction:0.78), value:playing)
+                .offset(x:8, y:-4)
+        }
+        .onAppear {
+            if playing { spinStart = Date() }
+        }
+        .onChange(of:playing) { _, isNowPlaying in
+            if isNowPlaying {
+                spinStart = Date()
+            } else if let start = spinStart {
+                baseAngle = (baseAngle + Date().timeIntervalSince(start) * degreesPerSecond)
+                    .truncatingRemainder(dividingBy:360)
+                spinStart = nil
+            }
+        }
+    }
+}
+
+private struct TonearmView:View {
+    let length:CGFloat
+    var body:some View {
+        ZStack(alignment:.top) {
+            // Arm shaft + angled headshell
+            Path { p in
+                let cx:CGFloat = 24
+                let topY:CGFloat = 22
+                let bendY = topY + length * 0.68
+                let tipX = cx - length * 0.24
+                let tipY = topY + length
+                p.move(to:CGPoint(x:cx, y:topY))
+                p.addLine(to:CGPoint(x:cx + 2, y:bendY))
+                p.addLine(to:CGPoint(x:tipX, y:tipY))
+            }
+            .stroke(
+                LinearGradient(colors:[Color(white:0.88),Color(white:0.58),Color(white:0.82)], startPoint:.top, endPoint:.bottom),
+                style:StrokeStyle(lineWidth:4.5, lineCap:.round, lineJoin:.round)
+            )
+            .shadow(color:.black.opacity(0.45), radius:4, y:3)
+
+            // Headshell / stylus cartridge at tip
+            RoundedRectangle(cornerRadius:3.5, style:.continuous)
+                .fill(LinearGradient(colors:[Color(white:0.28),Color(white:0.14)], startPoint:.top, endPoint:.bottom))
+                .frame(width:12, height:22)
+                .overlay(RoundedRectangle(cornerRadius:3.5, style:.continuous).stroke(Color.white.opacity(0.28), lineWidth:0.8))
+                .rotationEffect(.degrees(22))
+                .offset(x:-length * 0.24, y:18 + length - 10)
+                .shadow(color:.black.opacity(0.5), radius:4, y:2)
+
+            // Pivot base
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors:[Color(white:0.85),Color(white:0.42)], center:.topLeading, startRadius:2, endRadius:22))
+                    .frame(width:34, height:34)
+                    .shadow(color:.black.opacity(0.45), radius:6, y:3)
+                Circle()
+                    .fill(Color(white:0.22))
+                    .frame(width:14, height:14)
+                    .overlay(Circle().stroke(Color.white.opacity(0.4), lineWidth:1))
+            }
+            .offset(y:5)
+        }
+        .frame(width:48, height:length + 40, alignment:.top)
+        .allowsHitTesting(false)
+    }
+}
+
 struct NowPlayingView:View {
     @EnvironmentObject var lib:Library
     let track:Track
@@ -19,7 +164,7 @@ struct NowPlayingView:View {
 
     private var activeIndex:Int {
         guard !lib.lyrics.isEmpty else{return -1}
-        let t=lib.time + 0.18
+        let t=lib.time + 0.16
         var idx = -1
         for (i,line) in lib.lyrics.enumerated() {
             if line.time <= t {idx=i} else {break}
@@ -32,14 +177,14 @@ struct NowPlayingView:View {
             topBar
             GeometryReader { geo in
                 let compact = geo.size.width < 1040
-                HStack(spacing: compact ? 32 : 56) {
-                    leftColumn(size: compact ? 270 : 320)
+                HStack(spacing: compact ? 28 : 52) {
+                    leftColumn(size: compact ? 256 : 296)
                         .frame(width: compact ? 330 : 390)
                     rightLyricsColumn
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
-                .padding(.horizontal, compact ? 36 : 56)
-                .padding(.bottom, 34)
+                .padding(.horizontal, compact ? 34 : 54)
+                .padding(.bottom, 32)
             }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -51,25 +196,23 @@ struct NowPlayingView:View {
         ZStack {
             Color(red:0.06,green:0.06,blue:0.07)
             if let url=hiResCover {
-                // Full-bleed soft atmospheric cover backdrop
                 AsyncImage(url:url){ phase in
                     if let img=phase.image {
                         ZStack {
                             img.resizable().scaledToFill()
                                 .scaleEffect(1.18)
                                 .blur(radius:64)
-                                .saturation(1.35)
+                                .saturation(1.38)
                                 .opacity(0.72)
-                            // Left-anchored artistic cover wash fading smoothly into dark right side
                             img.resizable().scaledToFill()
                                 .scaleEffect(1.06)
-                                .blur(radius:14)
-                                .opacity(0.42)
+                                .blur(radius:16)
+                                .opacity(0.38)
                                 .mask(
                                     LinearGradient(
                                         stops:[
                                             .init(color:.white,location:0),
-                                            .init(color:.white.opacity(0.65),location:0.38),
+                                            .init(color:.white.opacity(0.60),location:0.38),
                                             .init(color:.clear,location:0.78)
                                         ],
                                         startPoint:.leading,endPoint:.trailing
@@ -82,14 +225,14 @@ struct NowPlayingView:View {
             }
             LinearGradient(
                 stops:[
-                    .init(color:Color.black.opacity(0.28),location:0),
+                    .init(color:Color.black.opacity(0.26),location:0),
                     .init(color:Color.black.opacity(0.56),location:0.45),
                     .init(color:Color.black.opacity(0.76),location:1)
                 ],
                 startPoint:.leading,endPoint:.trailing
             )
             RadialGradient(
-                colors:[Color.clear,Color.black.opacity(0.48)],
+                colors:[Color.clear,Color.black.opacity(0.46)],
                 center:.center,startRadius:220,endRadius:900
             )
         }
@@ -139,22 +282,16 @@ struct NowPlayingView:View {
         }
         .padding(.horizontal,30)
         .padding(.top,38)
-        .padding(.bottom,14)
+        .padding(.bottom,10)
     }
 
     private func leftColumn(size:CGFloat) -> some View {
         let liked=lib.likes.contains{$0.key==track.key}
         return VStack(spacing:24) {
             Spacer(minLength:0)
-            Cover(url:hiResCover?.absoluteString ?? track.cover,radius:20)
-                .frame(width:size,height:size)
-                .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).stroke(Color.white.opacity(0.16),lineWidth:1))
-                .shadow(color:.black.opacity(0.48),radius:28,y:14)
-                .scaleEffect(lib.playing ? 1.0 : 0.94)
-                .animation(.spring(response:0.42,dampingFraction:0.8),value:lib.playing)
+            TurntableView(coverURL:hiResCover?.absoluteString ?? track.cover, playing:lib.playing, size:size)
 
             VStack(spacing:14) {
-                // Progress slider
                 VStack(spacing:6) {
                     Slider(value:Binding(get:{moving ? pos : min(lib.time,max(1,lib.duration))},set:{pos=$0}),in:0...max(1,lib.duration)){edit in
                         moving=edit;if !edit{lib.seek(pos)}
@@ -172,7 +309,6 @@ struct NowPlayingView:View {
                     .foregroundStyle(.white.opacity(0.56))
                 }
 
-                // Transport controls
                 HStack(spacing:20) {
                     glassButton("shuffle","随机播放",active:lib.shuffle,size:14){lib.shuffle.toggle()}
                     glassButton("backward.end.fill","上一首",size:18){lib.skip(-1)}.disabled(lib.queue.isEmpty)
@@ -193,9 +329,9 @@ struct NowPlayingView:View {
                     glassButton(lib.repeatOne ? "repeat.1":"repeat","单曲循环",active:lib.repeatOne,size:14){lib.repeatOne.toggle()}
                 }
 
-                // Secondary controls: Like, AutoMix, Volume
-                HStack(spacing:14) {
+                HStack(spacing:12) {
                     glassButton(liked ? "heart.fill":"heart",liked ? "取消喜欢":"喜欢",active:liked,size:15){lib.toggleLike(track)}
+                    glassButton("folder.badge.plus","添加到歌单",size:14){lib.pendingAddTrack=track}
                     glassButton("infinity","无缝切歌：\(lib.mixMode.title)",active:lib.mixMode != .off,size:14){
                         switch lib.mixMode {
                         case .smart: lib.mixMode = .standard; lib.notify("无缝切歌：柔和淡化（4秒）")
@@ -212,18 +348,18 @@ struct NowPlayingView:View {
                         Slider(value:$lib.volume,in:0...1)
                             .controlSize(.mini)
                             .tint(.white.opacity(0.85))
-                            .frame(width:96)
+                            .frame(width:84)
                     }
                 }
                 .padding(.top,2)
             }
-            .frame(maxWidth:size)
+            .frame(maxWidth:size + 16)
             Spacer(minLength:0)
         }
     }
 
     private var rightLyricsColumn:some View {
-        VStack(spacing:20) {
+        VStack(spacing:18) {
             VStack(spacing:6) {
                 Text(track.title)
                     .font(.system(size:24,weight:.bold))
@@ -235,7 +371,7 @@ struct NowPlayingView:View {
                     .foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1)
             }
-            .padding(.top,6)
+            .padding(.top,4)
 
             if lib.lyricsLoading {
                 VStack(spacing:12) {
@@ -252,48 +388,55 @@ struct NowPlayingView:View {
             }else{
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators:false) {
-                        LazyVStack(spacing:22) {
-                            Spacer().frame(height:90)
+                        LazyVStack(spacing:24) {
+                            Spacer().frame(height:110)
                             ForEach(Array(lib.lyrics.enumerated()),id:\.offset) { idx, line in
                                 let isActive = idx == activeIndex
+                                let isHovered = hoveredLine == idx
                                 let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
-                                let opacity:Double = isActive ? 1.0 : (hoveredLine == idx ? 0.78 : (dist <= 2 ? 0.42 : 0.24))
+                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.84 : (dist == 1 ? 0.46 : (dist == 2 ? 0.30 : 0.20)))
+                                let blurRadius:CGFloat = (isActive || isHovered) ? 0 : (dist == 1 ? 0.55 : 1.5)
+                                let scale:CGFloat = isActive ? 1.08 : (isHovered ? 1.01 : (dist == 1 ? 0.97 : 0.94))
+                                let yShift:CGFloat = isActive ? -2 : (idx < activeIndex ? -4 : 4)
                                 Button{
                                     if line.time > 0 {lib.seek(line.time)}
                                 }label:{
                                     VStack(spacing:6) {
                                         Text(line.text)
-                                            .font(.system(size:isActive ? 25 : 20, weight:isActive ? .bold : .semibold))
+                                            .font(.system(size:22, weight:isActive ? .bold : .semibold))
                                             .foregroundStyle(.white.opacity(opacity))
                                             .multilineTextAlignment(.center)
-                                            .shadow(color:isActive ? .white.opacity(0.22) : .clear, radius:12)
+                                            .shadow(color:isActive ? .white.opacity(0.28) : .clear, radius:14)
                                         if let trans=line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                                             Text(trans)
-                                                .font(.system(size:isActive ? 14.5 : 13, weight:.medium))
-                                                .foregroundStyle(.white.opacity(isActive ? 0.75 : opacity * 0.85))
+                                                .font(.system(size:14, weight:.medium))
+                                                .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.82))
                                                 .multilineTextAlignment(.center)
                                         }
                                     }
                                     .frame(maxWidth:.infinity)
-                                    .padding(.vertical,4)
-                                    .padding(.horizontal,16)
+                                    .padding(.vertical,5)
+                                    .padding(.horizontal,18)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .scaleEffect(isActive ? 1.03 : 1.0)
-                                .animation(.easeOut(duration:0.25),value:isActive)
+                                .scaleEffect(scale)
+                                .blur(radius:blurRadius)
+                                .offset(y:yShift)
+                                .animation(.spring(response:0.56, dampingFraction:0.82), value:activeIndex)
+                                .animation(.easeOut(duration:0.18), value:isHovered)
                                 .onHover{hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine)}
                                 .id(idx)
                             }
-                            Spacer().frame(height:140)
+                            Spacer().frame(height:150)
                         }
                     }
                     .mask(
                         LinearGradient(
                             stops:[
                                 .init(color:.clear,location:0),
-                                .init(color:.white,location:0.14),
-                                .init(color:.white,location:0.84),
+                                .init(color:.white,location:0.15),
+                                .init(color:.white,location:0.83),
                                 .init(color:.clear,location:1)
                             ],
                             startPoint:.top,endPoint:.bottom
@@ -301,7 +444,7 @@ struct NowPlayingView:View {
                     )
                     .onChange(of:activeIndex) { _, newIdx in
                         guard newIdx >= 0 else{return}
-                        withAnimation(.easeInOut(duration:0.42)) {
+                        withAnimation(.interactiveSpring(response:0.68, dampingFraction:0.86, blendDuration:0.25)) {
                             proxy.scrollTo(newIdx, anchor:.center)
                         }
                     }
