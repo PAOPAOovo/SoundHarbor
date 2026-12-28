@@ -31,7 +31,10 @@ async function loadHome(s:string,p:any){
  let tracks:any[]=[], playlists:any[]=[]
  try{
    const data=await p.featured()
-   playlists=data.playlists||[]
+   const cardPlaylists=(data.recommendationCards||[])
+     .filter((c:any)=>c.kind==='playlist'&&c.id&&c.title)
+     .map((c:any)=>({id:String(c.id),source:s,name:c.title,cover:c.cover}))
+   playlists=[...cardPlaylists,...(data.playlists||[])]
    if(data.tracks?.length) tracks=data.tracks
    else if(data.recommendationCards?.length){
      const radio=data.recommendationCards.find((c:any)=>c.kind==='radio'&&c.tracks?.length)
@@ -51,8 +54,18 @@ async function loadHome(s:string,p:any){
    tracks=guest.tracks?.length?guest.tracks:(guest.charts?.[0]?.entries?.map((e:any)=>e.track)||[])
    playlists=guest.playlists||[]
  }
+ const seenPl=new Set<string>()
+ const dedupPl=resultPlaylists(playlists).filter((pl:any)=>{
+   const k=String(pl.id)
+   if(seenPl.has(k))return false
+   seenPl.add(k);return true
+ })
+ for(let i=dedupPl.length-1;i>0;i--){
+   const j=Math.floor(Math.random()*(i+1))
+   ;[dedupPl[i],dedupPl[j]]=[dedupPl[j],dedupPl[i]]
+ }
  const cleanTracks=resultTracks(tracks.slice(0,24)).tracks
- const cleanPlaylists=resultPlaylists(playlists).slice(0,12)
+ const cleanPlaylists=dedupPl.slice(0,15)
  if(!cleanTracks.length&&!cleanPlaylists.length) fail('暂时无法获取推荐内容，请稍后重试')
  return {tracks:cleanTracks,playlists:cleanPlaylists}
 }
