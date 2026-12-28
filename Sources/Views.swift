@@ -231,7 +231,7 @@ struct SongRow:View{
                     .foregroundStyle(secondaryInk)
                     .lineLimit(1)
                     .font(.system(size:12))
-                SourcePill(s:t.source).frame(width:96,alignment:.leading)
+                SourcePill(s:t.source).frame(width:106,alignment:.leading)
                 Text(t.duration.map{clock($0)} ?? "—")
                     .font(.system(size:12).monospacedDigit())
                     .foregroundStyle(secondaryInk)
@@ -252,10 +252,11 @@ struct SongRow:View{
                     IconButton("text.badge.plus","加入队列",size:13.5){lib.add(t)}
                         .opacity(hover || active ? 1 : 0.35)
                 }else{
+                    Color.clear.frame(width:32,height:32)
                     IconButton("globe","用 Apple 官方网页查找",size:13.5){lib.openApple(AppleWeb.target(t))}
                         .opacity(hover || active ? 1 : 0.45)
                 }
-            }
+            }.frame(width:100,alignment:.trailing)
         }
         .padding(.horizontal,12).frame(height:60)
         .background(
@@ -426,6 +427,7 @@ struct MixCard:View{
 struct Feed:View {
     @EnvironmentObject var lib:Library
     @State private var mixStart=0
+    @State private var artistIdx=0
     @State private var localFilter=""
     var home:Bool{lib.page == .home}
     var canLocalFilter:Bool{
@@ -529,16 +531,34 @@ struct Feed:View {
                     HStack(alignment:.top, spacing:26) {
                         VStack(alignment:.leading, spacing:0) {
                             if !lib.matchedArtists.isEmpty {
-                                VStack(alignment:.leading,spacing:12){
-                                    Text("相关艺人").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
-                                    ScrollView(.horizontal,showsIndicators:false){
-                                        HStack(spacing:12){
-                                            ForEach(lib.matchedArtists.prefix(6),id:\.key){a in
-                                                ArtistCard(artist:a)
+                                let shownArtists=Array(lib.matchedArtists.prefix(6))
+                                ScrollViewReader { aProxy in
+                                    VStack(alignment:.leading,spacing:10){
+                                        HStack{
+                                            Text("相关艺人").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                                            Spacer()
+                                            if shownArtists.count > 2 {
+                                                HStack(spacing:4){
+                                                    IconButton("chevron.left","向左翻页",size:12){
+                                                        artistIdx=max(0,artistIdx-1)
+                                                        withAnimation(.easeInOut(duration:0.25)){aProxy.scrollTo(artistIdx,anchor:.leading)}
+                                                    }.disabled(artistIdx<=0)
+                                                    IconButton("chevron.right","向右翻页",size:12){
+                                                        artistIdx=min(shownArtists.count-1,artistIdx+1)
+                                                        withAnimation(.easeInOut(duration:0.25)){aProxy.scrollTo(artistIdx,anchor:.leading)}
+                                                    }.disabled(artistIdx>=shownArtists.count-1)
+                                                }
                                             }
                                         }
-                                    }
-                                }.padding(.bottom,22)
+                                        ScrollView(.horizontal,showsIndicators:true){
+                                            HStack(spacing:12){
+                                                ForEach(Array(shownArtists.enumerated()),id:\.offset){idx, a in
+                                                    ArtistCard(artist:a).id(idx)
+                                                }
+                                            }.padding(.bottom,6)
+                                        }
+                                    }.padding(.bottom,20)
+                                }
                             }
                             if !tracks.isEmpty {
                                 HStack(spacing:10){
@@ -630,9 +650,9 @@ struct Feed:View {
                     HStack(spacing:13){
                         Text("歌曲 / 歌手").frame(maxWidth:.infinity,alignment:.leading).padding(.leading,57)
                         Text("专辑").frame(maxWidth:.infinity,alignment:.leading)
-                        Text("平台").frame(width:96,alignment:.leading)
+                        Text("平台").frame(width:106,alignment:.leading)
                         Text("时长").frame(width:44,alignment:.trailing)
-                        Spacer().frame(width:72)
+                        Spacer().frame(width:100)
                     }
                     .font(.system(size:11.5,weight:.medium))
                     .foregroundStyle(secondaryInk)
