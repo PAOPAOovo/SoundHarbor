@@ -57,8 +57,20 @@ struct Side:View{
             item("最近播放","clock",.recent)
             item("我的歌单","rectangle.stack",.mine)
             item("播放队列","list.bullet",.queue)
-            caption("音乐平台")
-            ForEach(Service.allCases){s in
+            caption("已连平台")
+            if lib.sources.isEmpty {
+                Button{lib.go(.accounts)}label:{
+                    HStack(spacing:8){
+                        Image(systemName:"plus.circle.fill").font(.system(size:13)).foregroundStyle(accentInk)
+                        Text("去添加音乐平台").font(.system(size:12.5,weight:.medium)).foregroundStyle(secondaryInk)
+                        Spacer()
+                    }
+                    .padding(.horizontal,11).frame(height:34)
+                    .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }else{
+            ForEach(lib.sources){s in
                 let active=(lib.filter==s && lib.page == .home) || (s == .apple && lib.page == .appleWeb)
                 let key="svc_"+s.rawValue
                 let isHovered=hoveredNav==key
@@ -84,6 +96,10 @@ struct Side:View{
                             Text("网页").font(.system(size:10,weight:.medium)).foregroundStyle(secondaryInk)
                                 .padding(.horizontal,5).padding(.vertical,2)
                                 .background(Color.primary.opacity(0.05),in:Capsule())
+                        }else if s == .kuwo{
+                            Text("已启用").font(.system(size:10,weight:.medium)).foregroundStyle(secondaryInk)
+                                .padding(.horizontal,5).padding(.vertical,2)
+                                .background(Color.primary.opacity(0.05),in:Capsule())
                         }
                     }
                     .padding(.horizontal,9).frame(height:36)
@@ -94,6 +110,7 @@ struct Side:View{
                 }.buttonStyle(.plain)
                     .onHover{hoveredNav=$0 ? key : (hoveredNav==key ? nil:hoveredNav)}
                     .animation(.easeOut(duration:0.12),value:active)
+            }
             }
             Spacer(minLength:12)
             Rectangle().fill(hairline).frame(height:1).padding(.vertical,8)
@@ -437,8 +454,9 @@ struct Feed:View {
         }
     }
     var locked:Bool{
-        (lib.page == .daily && !lib.connected.contains(where:{$0.qr})) ||
-        (lib.page == .mine && !lib.connected.contains(where:{$0.qr || $0 == .huawei}))
+        lib.sources.isEmpty ||
+        (lib.page == .daily && !lib.sources.contains(where:{$0.hasDaily})) ||
+        (lib.page == .mine && !lib.sources.contains(where:{$0.hasMine}))
     }
     var body:some View {
         let q=localFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
@@ -673,19 +691,26 @@ struct Feed:View {
     var filters:some View{
         HStack(spacing:8){
             TextTab(title:"全部",selected:lib.filter==nil){lib.go(lib.page)}
-            ForEach(lib.sources.filter{$0.qr || ($0 == .huawei && lib.page != .daily) || (lib.page != .mine && lib.page != .daily)}){s in
+            ForEach(lib.sources.filter{s in
+                if lib.page == .daily {return s.hasDaily}
+                if lib.page == .mine {return s.hasMine}
+                return true
+            }){s in
                 TextTab(title:s.short,selected:lib.filter==s){lib.go(lib.page,s)}
             }
         }
     }
     var emptyText:String {
+        if lib.sources.isEmpty && (lib.page == .home || lib.page.op == "search" || lib.page == .daily || lib.page == .mine) {
+            return "尚未登录或启用任何音乐平台，请先前往「平台账号」添加你常用的音乐平台"
+        }
         if !lib.errors.isEmpty{return "未能连接音乐平台"}
         if lib.page == .mine && lib.filter == .huawei && lib.accounts[.huawei] != nil{return "当前华为账号暂无可显示的歌单"}
         switch lib.page {
         case .likes:return "点按歌曲旁的爱心，收藏喜欢的版本"
         case .recent:return "播放过的歌曲会显示在这里"
         case .queue:return "从推荐或搜索结果中添加歌曲"
-        case .mine,.daily:return "请登录对应平台查看"+lib.page.title
+        case .mine,.daily:return "请先登录支持"+lib.page.title+"的音乐平台"
         case .list:return "该歌单暂无可显示的歌曲"
         default:return "没有找到歌曲，试试其他关键词"
         }
@@ -695,9 +720,9 @@ struct Feed:View {
             if lib.loaders.isEmpty {
                 ZStack{
                     Circle().fill(accentSoft).frame(width:64,height:64)
-                    Image(systemName:locked ? "person.crop.circle":"music.note.list").font(.system(size:28,weight:.medium)).foregroundStyle(accentInk)
+                    Image(systemName:locked ? "person.crop.circle.badge.plus":"music.note.list").font(.system(size:28,weight:.medium)).foregroundStyle(accentInk)
                 }
-                Text(emptyText).font(.system(size:14)).foregroundStyle(secondaryInk)
+                Text(emptyText).font(.system(size:14)).foregroundStyle(secondaryInk).multilineTextAlignment(.center).frame(maxWidth:420)
                 if locked || lib.page == .daily || lib.page == .mine{
                     Button("前往平台账号"){lib.go(.accounts)}.buttonStyle(ActionStyle(strong:true))
                 }else if !lib.errors.isEmpty {

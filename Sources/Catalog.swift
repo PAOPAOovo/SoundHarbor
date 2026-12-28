@@ -5,14 +5,54 @@ import MusicKit
 import CoreImage.CIFilterBuiltins
 
 enum Service: String,Codable,CaseIterable,Identifiable {
-    case huawei, netease, qq, apple
+    case huawei, netease, qq, kugou, kuwo, bilibili, apple
     var id:String {rawValue}
-    var name:String { switch self { case .netease:return "网易云音乐";case .qq:return "QQ 音乐";case .apple:return "Apple Music";case .huawei:return "华为音乐" } }
-    var short:String { self == .netease ? "网易云" : name }
-    var tint:Color {switch self {case .netease:return Color(red:0.89,green:0.22,blue:0.24);case .qq:return Color(red:0,green:0.61,blue:0.4);case .apple:return .pink;case .huawei:return Color(red:0.79,green:0.05,blue:0.16)}}
-    var symbol:String {switch self {case .netease:return "waveform.circle.fill";case .qq:return "music.note";case .apple:return "apple.logo";case .huawei:return "waveform"}}
-    var qr:Bool {self == .netease || self == .qq}
-    static let active:[Service] = [.netease,.qq,.apple]
+    var name:String {
+        switch self {
+        case .huawei:return "华为音乐"
+        case .netease:return "网易云音乐"
+        case .qq:return "QQ 音乐"
+        case .kugou:return "酷狗音乐"
+        case .kuwo:return "酷我音乐"
+        case .bilibili:return "哔哩哔哩"
+        case .apple:return "Apple Music"
+        }
+    }
+    var short:String {
+        switch self {
+        case .netease:return "网易云"
+        case .kugou:return "酷狗"
+        case .kuwo:return "酷我"
+        case .bilibili:return "B站"
+        default:return name
+        }
+    }
+    var tint:Color {
+        switch self {
+        case .huawei:return Color(red:0.79,green:0.05,blue:0.16)
+        case .netease:return Color(red:0.89,green:0.22,blue:0.24)
+        case .qq:return Color(red:0,green:0.61,blue:0.4)
+        case .kugou:return Color(red:0.07,green:0.49,blue:0.96)
+        case .kuwo:return Color(red:0.93,green:0.65,blue:0.05)
+        case .bilibili:return Color(red:0.98,green:0.44,blue:0.60)
+        case .apple:return .pink
+        }
+    }
+    var symbol:String {
+        switch self {
+        case .huawei:return "waveform"
+        case .netease:return "waveform.circle.fill"
+        case .qq:return "music.note"
+        case .kugou:return "k.circle.fill"
+        case .kuwo:return "headphones"
+        case .bilibili:return "play.tv.fill"
+        case .apple:return "apple.logo"
+        }
+    }
+    var qr:Bool {self == .netease || self == .qq || self == .kugou || self == .bilibili}
+    var hasDaily:Bool {self == .netease || self == .qq || self == .kugou}
+    var hasMine:Bool {self == .netease || self == .qq || self == .kugou || self == .bilibili || self == .huawei}
+    static let active:[Service] = [.netease,.qq,.kugou,.kuwo,.bilibili,.apple]
 }
 struct Track:Codable,Identifiable,Hashable {
     var id:String, source:Service,title:String,artist:String

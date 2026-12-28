@@ -1,0 +1,196 @@
+import { session } from './memory'
+
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
+const REFERER = 'https://www.bilibili.com/'
+
+function cookieHeader(): string {
+  const c = session.get('bilibili')?.cookie || {}
+  return Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ')
+}
+
+function parseSetCookie(resp: Response): Record<string, string> {
+  const out: Record<string, string> = {}
+  const list = (resp.headers as any).getSetCookie?.() || []
+  for (const line of list) {
+    const first = String(line).split(';')[0]
+    const eq = first.indexOf('=')
+    if (eq > 0) out[first.slice(0, eq).trim()] = first.slice(eq + 1).trim()
+  }
+  return out
+}
+
+async function biliFetch(url: string, withAuth = true): Promise<any> {
+  const headers: Record<string, string> = { 'User-Agent': UA, Referer: REFERER }
+  const ck = withAuth ? cookieHeader() : ''
+  if (ck) headers.Cookie = ck
+  const resp = await fetch(url, { headers, signal: AbortSignal.timeout(12000) })
+  if (!resp.ok) throw Error(`哔哩哔哩返回异常状态（${resp.status}）`)
+  const json: any = await resp.json().catch(() => null)
+  if (!json) throw Error('哔哩哔哩返回数据无法解析')
+  return { json, resp }
+}
+
+const stripHtml = (s: string) => String(s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim()
+const httpsUrl = (u?: string) => {
+  if (!u) return undefined
+  if (u.startsWith('//')) return 'https:' + u
+  return u.replace(/^http:\/\//, 'https://')
+}
+function parseDuration(raw: any): number | undefined {
+  if (typeof raw === 'number' && raw > 0) return raw
+  const parts = String(raw || '').split(':').map(Number)
+  if (parts.some(Number.isNaN)) return undefined
+  if (parts.length === 2) return parts[0] * 60 + parts[1]
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  return undefined
+}
+
+async function fetchNav() {
+  const { json } = await biliFetch('https://api.bilibili.com/x/web-interface/nav', true)
+  const d = json?.data
+  if (!d?.isLogin) return null
+  return { nickname: String(d.uname || 'B站用户'), vipType: Number(d.vipStatus || 0), mid: String(d.mid || '') }
+}
+
+export const bilibiliProvider: any = {
+  source: 'bilibili',
+  account: {
+    async profile() {
+      const cur = session.get('bilibili')
+      if (!cur?.cookie?.SESSDATA) return null
+      try {
+        const nav = await fetchNav()
+        if (!nav) { session.clear('bilibili', { expired: true }); return null }
+        if (nav.mid && !cur.cookie.DedeUserID) session.updateCookie('bilibili', { DedeUserID: nav.mid })
+        const profile = { nickname: nav.nickname, vipType: nav.vipType }
+        session.setProfile('bilibili', profile, {})
+        return profile
+      } catch {
+        return cur.profile || { nickname: 'B站用户' }
+      }
+    },
+    async qrCreate() {
+      const { json } = await biliFetch('https://passport.bilibili.com/x/passport-login/web/qrcode/generate', false)
+      const d = json?.data
+      if (!d?.qrcode_key || !d?.url) throw Error('无法获取哔哩哔哩登录二维码')
+      return { key: d.qrcode_key, url: d.url }
+    },
+    async qrCheck(key: string) {
+      const { json, resp } = await biliFetch(`https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=${encodeURIComponent(key)}`, false)
+      const code = Number(json?.data?.code)
+      if (code === 86101) return { status: 'waiting' }
+      if (code === 86090) return { status: 'scanned' }
+      if (code === 86038) return { status: 'expired' }
+      if (code === 0) {
+        const cookies = parseSetCookie(resp)
+        const urlStr = String(json?.data?.url || '')
+        if (urlStr) {
+          try {
+            const u = new URL(urlStr)
+            for (const k of ['SESSDATA', 'bili_jct', 'DedeUserID']) {
+              const v = u.searchParams.get(k)
+              if (v && !cookies[k]) cookies[k] = v
+            }
+          } catch {}
+        }
+        if (!cookies.SESSDATA) throw Error('未获取到哔哩哔哩登录凭据')
+        session.set('bilibili', cookies, { nickname: 'B站用户' })
+        const nav = await fetchNav().catch(() => null)
+        const profile = { nickname: nav?.nickname || 'B站用户', vipType: nav?.vipType || 0 }
+        if (nav?.mid) cookies.DedeUserID = nav.mid
+        session.set('bilibili', cookies, profile)
+        return { status: 'success', profile }
+      }
+      return { status: 'waiting' }
+    },
+    async userPlaylists() {
+      const mid = session.get('bilibili')?.cookie?.DedeUserID
+      if (!mid) throw Error('请先登录哔哩哔哩账号')
+      const { json } = await biliFetch(`https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=${encodeURIComponent(mid)}`, true)
+      const list = json?.data?.list || []
+      return list.map((f: any) => ({
+        id: String(f.id),
+        source: 'bilibili',
+        name: String(f.title || '默认收藏夹'),
+        cover: httpsUrl(f.cover),
+      }))
+    },
+  },
+  async featured() {
+    const { json } = await biliFetch('https://api.bilibili.com/x/web-interface/ranking/v2?rid=3', true)
+    const list = json?.data?.list || []
+    const tracks = list.slice(0, 24).map((v: any) => ({
+      id: String(v.bvid),
+      source: 'bilibili',
+      title: stripHtml(v.title),
+      artist: String(v.owner?.name || 'UP主'),
+      album: String(v.tname || 'B站音乐区'),
+      cover: httpsUrl(v.pic),
+      duration: parseDuration(v.duration),
+    })).filter((t: any) => t.id && t.title)
+    return { tracks, playlists: [], charts: [] }
+  },
+  async newReleases() {
+    return this.featured()
+  },
+  async search(keyword: string, type: string, offset = 0, limit = 20) {
+    if (type !== 'song') return { items: [], hasMore: false }
+    const page = Math.floor(offset / 20) + 1
+    let { json } = await biliFetch(
+      `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}&page=${page}&tids=3`,
+      true
+    )
+    let list = json?.data?.result || []
+    if (!list.length && page === 1) {
+      const r2 = await biliFetch(
+        `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}&page=1`,
+        true
+      )
+      list = r2.json?.data?.result || []
+    }
+    const items = list.slice(0, limit).map((v: any) => ({
+      id: String(v.bvid),
+      source: 'bilibili',
+      title: stripHtml(v.title),
+      artist: String(v.author || 'UP主'),
+      album: String(v.typename || '哔哩哔哩'),
+      cover: httpsUrl(v.pic),
+      duration: parseDuration(v.duration),
+    })).filter((t: any) => t.id && t.title)
+    return { items, hasMore: items.length >= 20 }
+  },
+  async playlistDetail(id: string, offset = 0, limit = 20) {
+    const page = Math.floor(offset / 20) + 1
+    const { json } = await biliFetch(
+      `https://api.bilibili.com/x/v3/fav/resource/list?media_id=${encodeURIComponent(id)}&pn=${page}&ps=20`,
+      true
+    )
+    const medias = json?.data?.medias || []
+    const tracks = medias.filter((m: any) => m.bvid && m.title && m.title !== '已失效视频').map((m: any) => ({
+      id: String(m.bvid),
+      source: 'bilibili',
+      title: stripHtml(m.title),
+      artist: String(m.upper?.name || 'UP主'),
+      album: 'B站收藏夹',
+      cover: httpsUrl(m.cover),
+      duration: parseDuration(m.duration),
+    }))
+    return { tracks, hasMore: Boolean(json?.data?.has_more) }
+  },
+  async songSource(bvid: string) {
+    const { json: view } = await biliFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, true)
+    const cid = view?.data?.cid
+    if (!cid) throw Error('未找到该视频音频信息')
+    const { json: play } = await biliFetch(
+      `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(bvid)}&cid=${cid}&fnval=16&qn=80`,
+      true
+    )
+    const audios = (play?.data?.dash?.audio || []).slice().sort((a: any, b: any) => (b.bandwidth || 0) - (a.bandwidth || 0))
+    const rawUrl = audios[0]?.baseUrl || audios[0]?.base_url || play?.data?.durl?.[0]?.url
+    if (!rawUrl) throw Error('哔哩哔哩未返回可用音频流')
+    return { url: String(rawUrl).replace(/^http:\/\//, 'https://'), level: 'exhigh' }
+  },
+  async lyrics() {
+    return { lines: [], synced: false }
+  },
+}

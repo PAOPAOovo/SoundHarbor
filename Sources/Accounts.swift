@@ -32,7 +32,13 @@ struct LoginPanel:View {
             let response=try await lib.catalog.request(s,"qr")
             try Task.checkCancellation()
             guard let code=response.qr else{throw Problem("二维码无法显示，请刷新")}
-            qr=code;text=s == .qq ? "请用手机 QQ 扫码":"请用网易云音乐 App 扫码"
+            qr=code
+            switch s {
+            case .qq: text="请用手机 QQ 扫码"
+            case .kugou: text="请用酷狗音乐 App 扫码"
+            case .bilibili: text="请用哔哩哔哩 App 扫码"
+            default: text="请用网易云音乐 App 扫码"
+            }
             for _ in 0..<72 {
                 try await Task.sleep(for:.seconds(2))
                 let result=try await lib.catalog.request(s,"poll")
@@ -57,7 +63,7 @@ struct AccountPage:View {
             HStack(alignment:.center) {
                 VStack(alignment:.leading,spacing:4){
                     Text("平台账号").font(.system(size:28,weight:.bold)).foregroundStyle(primaryInk)
-                    Text("各平台独立保存会话，随时切换或退出").font(.system(size:13)).foregroundStyle(secondaryInk)
+                    Text("仅已登录或启用的平台会出现在主页、侧栏与搜索中，按需管理你的曲库").font(.system(size:13)).foregroundStyle(secondaryInk)
                 }
                 Spacer()
                 IconButton("info.circle","账号说明"){more.toggle()}
@@ -85,6 +91,13 @@ struct AccountPage:View {
                                     }
                                     .padding(.horizontal,7).padding(.vertical,2)
                                     .background(Color.green.opacity(0.12),in:Capsule())
+                                }else if (s == .kuwo && lib.kuwoEnabled) || (s == .apple && lib.appleWebEnabled && !AppleCatalog.enabled){
+                                    HStack(spacing:4){
+                                        Circle().fill(Color.green).frame(width:6,height:6)
+                                        Text("已启用").font(.system(size:11,weight:.semibold)).foregroundStyle(.green)
+                                    }
+                                    .padding(.horizontal,7).padding(.vertical,2)
+                                    .background(Color.green.opacity(0.12),in:Capsule())
                                 }else if s == .apple && !AppleCatalog.enabled{
                                     Text("免付费网页版").font(.system(size:11,weight:.medium)).foregroundStyle(secondaryInk)
                                         .padding(.horizontal,7).padding(.vertical,2)
@@ -94,7 +107,11 @@ struct AccountPage:View {
                             if let profile=lib.accounts[s]{
                                 Text(profile.nickname).font(.system(size:13)).lineLimit(1).foregroundStyle(secondaryInk)
                             }else if s == .apple && !AppleCatalog.enabled{
-                                Text("通过内置 Apple 官方网页登录并播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                                Text("启用后可在应用内通过 Apple 官方网页登录播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                            }else if s == .kuwo{
+                                Text("启用后支持酷我热歌榜、搜索、歌单与无损播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                            }else if s == .bilibili{
+                                Text("扫码登录后支持 B 站音乐区热榜、搜索与我的收藏夹").font(.system(size:12.5)).foregroundStyle(secondaryInk)
                             }else if s == .huawei{
                                 Text("内置华为音乐组件 · 支持超大歌单与完整播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
                             }else{
@@ -116,11 +133,20 @@ struct AccountPage:View {
         if s == .huawei && lib.huaweiBusy{ProgressView().controlSize(.small)}
         else if s == .huawei && !lib.huaweiEnabled{
             Button("重新启用"){Task{await lib.enableHuawei()}}.buttonStyle(ActionStyle())
+        }else if s == .kuwo {
+            Button(lib.kuwoEnabled ? "停用":"启用"){lib.kuwoEnabled.toggle()}.buttonStyle(ActionStyle(strong:!lib.kuwoEnabled))
         }else if lib.accounts[s] != nil{
             if s == .apple {Text("已授权").foregroundStyle(.secondary)}
             else{Button("退出登录"){lib.disconnect(s)}.buttonStyle(ActionStyle())}
         }else if s == .apple && !AppleCatalog.enabled{
-            Button{lib.openApple()}label:{Text("打开播放器").frame(minWidth:76)}.buttonStyle(ActionStyle(strong:true))
+            HStack(spacing:8){
+                if lib.appleWebEnabled{
+                    Button("打开播放器"){lib.openApple()}.buttonStyle(ActionStyle(strong:true))
+                    Button("停用"){lib.appleWebEnabled=false}.buttonStyle(ActionStyle())
+                }else{
+                    Button("启用"){lib.appleWebEnabled=true}.buttonStyle(ActionStyle(strong:true))
+                }
+            }
         }else{
             Button{lib.login(s)}label:{Text(s.qr ? "扫码登录":"登录").frame(minWidth:76)}.buttonStyle(ActionStyle(strong:true))
         }

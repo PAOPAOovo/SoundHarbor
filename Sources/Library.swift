@@ -69,9 +69,19 @@ func clock(_ sec:Double)->String {
     @Published var huaweiEnabled=false
     @Published var huaweiBusy=false
     @Published var huaweiIssue=""
+    @Published var kuwoEnabled=false {didSet{prefs.set(kuwoEnabled,forKey:"kuwo-v1");cached.removeAll();if page != .accounts{refresh(force:true)}}}
+    @Published var appleWebEnabled=false {didSet{prefs.set(appleWebEnabled,forKey:"apple-web-v1");cached.removeAll();if !appleWebEnabled && (filter == .apple || page == .appleWeb){go(.home)}else if page != .accounts{refresh(force:true)}}}
     @Published var featuredArtist="陈奕迅"
     let artists=["陈奕迅","孙燕姿","周杰伦","邓紫棋","林俊杰","王菲","陶喆","五月天","毛不易","张学友"]
-    var sources:[Service]{huaweiEnabled ? [.huawei]+Service.active : Service.active}
+    func isReady(_ s:Service)->Bool{
+        switch s {
+        case .huawei:return huaweiEnabled && accounts[.huawei] != nil
+        case .kuwo:return kuwoEnabled
+        case .apple:return AppleCatalog.authorized || appleWebEnabled
+        default:return accounts[s] != nil
+        }
+    }
+    var sources:[Service]{Service.allCases.filter{isReady($0)}}
     var needsPlugin:Bool{filter == .huawei && !huaweiEnabled}
     var huaweiHome:Bool{page == .home && filter == .huawei}
     func enableHuawei(restore:Bool=false) async{
@@ -194,9 +204,9 @@ func clock(_ sec:Double)->String {
     var matchedArtists:[Artist] {unique(blended(order.map{results[$0]?.artists ?? []}),\.key)}
     var more:Bool {order.contains{results[$0]?.more==true}}
     var isApple:Bool {current?.source == .apple}
-    var connected:[Service]{sources.filter{accounts[$0] != nil}}
+    var connected:[Service]{sources}
     var cacheKey:String {page.title+"~"+(page.owner?.rawValue ?? "")+"~"+(filter?.rawValue ?? "*")}
-    var usableTracks:[Track]{tracks.filter{accounts[$0.source] != nil}}
+    var usableTracks:[Track]{tracks.filter{isReady($0.source) && ($0.source != .apple || AppleCatalog.authorized)}}
     init(){
         prefs=catalog.check ? UserDefaults(suiteName:"org.soundharbor.smoke")! : .standard
         if !catalog.check {
@@ -204,6 +214,8 @@ func clock(_ sec:Double)->String {
             quality=prefs.string(forKey:"quality") ?? "exhigh"
             if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
             if prefs.object(forKey:"syncHistory") != nil {syncHistory=prefs.bool(forKey:"syncHistory")}
+            kuwoEnabled=prefs.bool(forKey:"kuwo-v1")
+            appleWebEnabled=prefs.bool(forKey:"apple-web-v1")
             volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
         }
         player.volume=Float(volume)
@@ -230,7 +242,8 @@ func clock(_ sec:Double)->String {
                     let r=try await catalog.request(s,"profile")
                     if let p=r.profile{
                         accounts[s]=p
-                        if page == .mine || page == .daily{refresh(force:true)}
+                        cached.removeAll()
+                        if page.op != nil{refresh(force:true)}
                     }
                     if r.expired==true{notify(s.name+" 登录已过期，请再次扫码")}
                 }catch{notify(error.localizedDescription)}
@@ -327,7 +340,8 @@ func clock(_ sec:Double)->String {
         }
         let argument=page.arg
         var targets=order
-        if op=="mine" || op=="daily"{targets=targets.filter{($0.qr || ($0 == .huawei && op=="mine")) && accounts[$0] != nil}}
+        if op=="mine"{targets=targets.filter{$0.hasMine && isReady($0)}}
+        if op=="daily"{targets=targets.filter{$0.hasDaily && isReady($0)}}
         if append {targets=targets.filter{results[$0]?.more==true}}
         loaders=Set(targets)
         for s in targets {
@@ -392,7 +406,7 @@ func clock(_ sec:Double)->String {
             do{
                 _=try await catalog.request(s,"logout")
                 if current?.source==s{stop();current=nil}
-                accounts[s]=nil;cached.removeAll();refresh(force:true)
+                accounts[s]=nil;if filter==s{filter=nil};cached.removeAll();refresh(force:true)
             }catch{notify(error.localizedDescription)}
         }
     }
@@ -408,8 +422,9 @@ func clock(_ sec:Double)->String {
         if t.source == .apple && !AppleCatalog.enabled{
             openApple(AppleWeb.target(t));return
         }
-        guard accounts[t.source] != nil else{
+        guard isReady(t.source) else{
             if t.source == .huawei && huaweiBusy {return}
+            if t.source == .kuwo {kuwoEnabled=true;play(t,list);return}
             if t.source != .apple {pendingPlay=(t,list);login(t.source)}else{login(t.source)}
             return
         }
@@ -417,7 +432,7 @@ func clock(_ sec:Double)->String {
         let shouldQuickFade = mixMode != .off && playing && !isApple && current != nil
         stop(quickFade:shouldQuickFade)
         let id=playID
-        current=t;queue=unique(list.filter{accounts[$0.source] != nil},\.key)
+        current=t;queue=unique(list.filter{isReady($0.source) && ($0.source != .apple || AppleCatalog.authorized)},\.key)
         if !queue.contains(where:{$0.key==t.key}){queue.insert(t,at:0)}
         preparing=true;time=0;duration=t.duration ?? 0;level=""
         Task{
@@ -440,7 +455,7 @@ func clock(_ sec:Double)->String {
                         notify("\(t.source.short)无法播放，已自动切换至 \(replaced.source.short)")
                     }
                     level=resolved.level
-                    beginAudio(resolved.url,id)
+                    beginAudio(resolved.url,id,source:resolved.track.source)
                 }
                 playing=true;preparing=false
             }catch{
@@ -510,8 +525,8 @@ func clock(_ sec:Double)->String {
             let lvl=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
             return ResolvedStream(track:t,url:u,level:lvl,switched:false)
         }catch let primaryError{
-            let others:[Service]=[.qq,.huawei,.netease].filter{s in
-                s != t.source && accounts[s] != nil && (s != .huawei || huaweiEnabled)
+            let others:[Service]=[.qq,.huawei,.netease,.kugou,.kuwo,.bilibili].filter{s in
+                s != t.source && isReady(s)
             }
             guard !others.isEmpty else{throw primaryError}
             let baseTitle=Self.stripMeta(t.title)
@@ -590,10 +605,20 @@ func clock(_ sec:Double)->String {
             }
         }
     }
-    func beginAudio(_ u:URL,_ id:Int){
+    private func assetOptions(for source:Service)->[String:Any]{
+        var opts:[String:Any]=[AVURLAssetPreferPreciseDurationAndTimingKey:true]
+        if source == .bilibili {
+            opts["AVURLAssetHTTPHeaderFieldsKey"]=[
+                "Referer":"https://www.bilibili.com/",
+                "User-Agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+            ]
+        }
+        return opts
+    }
+    func beginAudio(_ u:URL,_ id:Int,source:Service = .netease){
         currentURL=u
         if let t=current{loadLyrics(for:t)}
-        let asset=AVURLAsset(url:u,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+        let asset=AVURLAsset(url:u,options:assetOptions(for:source))
         let item=AVPlayerItem(asset:asset)
         player.replaceCurrentItem(with:item)
         player.volume=Float(volume)
@@ -680,7 +705,7 @@ func clock(_ sec:Double)->String {
         var j=(i+1)%queue.count
         if shuffle,queue.count>1 {j=(i+Int.random(in:1..<queue.count))%queue.count}
         let candidate=queue[j]
-        guard candidate.key != current?.key, candidate.source != .apple, accounts[candidate.source] != nil else{return nil}
+        guard candidate.key != current?.key, candidate.source != .apple, isReady(candidate.source) else{return nil}
         return candidate
     }
     private func maybePrefetch(for t:Track,id:Int){
@@ -696,14 +721,14 @@ func clock(_ sec:Double)->String {
                 let nextURL=resolved.url
                 let nextLevel=resolved.level
                 let nextTrack=resolved.track
-                let nextAsset=AVURLAsset(url:nextURL,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+                let nextAsset=AVURLAsset(url:nextURL,options:assetOptions(for:nextTrack.source))
                 let standby=AVPlayer(playerItem:AVPlayerItem(asset:nextAsset))
                 standby.automaticallyWaitsToMinimizeStalling=false
                 standby.volume=0
                 self.standbyPlayer=standby
 
                 let plan:MixPlan
-                if mode == .smart {
+                if mode == .smart && nextTrack.source != .bilibili && t.source != .bilibili {
                     async let introCue = AudioAnalyzer.analyzeIntro(nextURL)
                     async let outroSec:Double? = outURL != nil ? AudioAnalyzer.analyzeOutro(outURL!) : nil
                     let (cue, outFade) = await (introCue, outroSec)

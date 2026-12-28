@@ -1,10 +1,13 @@
 import {neteaseProvider} from 'catalog/netease/provider'
 import {neteaseRequest} from 'catalog/netease/client'
 import {qqProvider} from 'catalog/qq/provider'
+import {kugouProvider} from 'catalog/kugou/provider'
 import {validId} from 'catalog/ids'
 import {createInterface} from 'node:readline'
 import {session,restore,snapshot} from './memory'
-const providers={netease:neteaseProvider,qq:qqProvider}
+import {bilibiliProvider} from './bilibili'
+import {kuwoProvider} from './kuwo'
+const providers:Record<string,any>={netease:neteaseProvider,qq:qqProvider,kugou:kugouProvider,kuwo:kuwoProvider,bilibili:bilibiliProvider}
 const tickets=new Map()
 const resultTracks=(tracks:any[])=>({tracks:tracks.filter(t=>t&&t.id&&t.title&&t.artist!=null)})
 const resultPlaylists=(playlists:any[])=>playlists.filter(pl=>pl&&pl.id&&pl.name)
@@ -102,17 +105,24 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
    previous=JSON.stringify(snapshot())
    return {}
  }
- if(s!=='netease'&&s!=='qq')return fail('平台尚未接入')
- const p=providers[s], a=p.account!
+ if(!providers[s])return fail('平台尚未接入')
+ const p=providers[s], a=p.account
+ const checkId=(kind:'song'|'playlist'|'artist',val:string)=>{
+   if(s==='bilibili')return /^[A-Za-z0-9_-]{2,40}$/.test(val)
+   if(s==='kuwo')return /^\d{1,20}$/.test(val)
+   return validId(s as any,kind,val)
+ }
  switch(op){
- case 'profile': return {profile:await a.profile(),expired:session.takeExpired(s)}
+ case 'profile': return {profile:a ? await a.profile() : null, expired:session.takeExpired(s)}
  case 'logout': tickets.delete(s);session.clear(s);return {}
  case 'qr':{
+   if(!a?.qrCreate)return fail('该平台不支持扫码登录')
    const qr=await a.qrCreate()
    tickets.set(s,qr.key)
    return {qrText:qr.url,image:qr.image?.split(',')[1]}
  }
  case 'poll':{
+   if(!a?.qrCheck)return {status:'expired'}
    const key=tickets.get(s)
    if(!key)return {status:'expired'}
    const response=await a.qrCheck(key)
@@ -135,30 +145,30 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
    return {...resultTracks(data.items),more:data.hasMore}
  }
  case 'artist':{
-   if(!validId(s,'artist',arg)) return fail('艺人标识无效')
+   if(!p.artistSongs||!checkId('artist',arg)) return fail('艺人标识无效')
    const data=await p.artistSongs(arg,offset,50)
    return {...resultTracks(data.items||[]),more:data.hasMore}
  }
  case 'home': return await loadHome(s,p)
- case 'daily': return await loadDaily(s,p)
- case 'mine': return {playlists:await a.userPlaylists()}
+ case 'daily': return p.dailySongs ? await loadDaily(s,p) : {tracks:(await loadHome(s,p)).tracks}
+ case 'mine': return {playlists:a?.userPlaylists ? await a.userPlaylists() : []}
  case 'playlist':{
-   if(!validId(s,'playlist',arg)) return fail('歌单标识无效')
+   if(!checkId('playlist',arg)) return fail('歌单标识无效')
    const data=await p.playlistDetail(arg,offset,50)
    return {...resultTracks(data.tracks),more:data.hasMore}
  }
  case 'play':{
-   if(!validId(s,'song',arg))return fail('曲目标识无效')
-   if(!session.get(s))return fail('请先登录歌曲所属平台')
+   if(!checkId('song',arg))return fail('曲目标识无效')
+   if(s!=='kuwo'&&!session.get(s))return fail('请先登录歌曲所属平台')
    const media=await p.songSource(arg,quality==='lossless'?'lossless':'exhigh')
    if(media.trial)return fail('该账号只能试听，请确认会员权益或选择其他版本')
-   if(!session.get(s))return fail('登录已过期，请重新登录')
+   if(s!=='kuwo'&&!session.get(s))return fail('登录已过期，请重新登录')
    const url=new URL(media.url)
    if(url.protocol!=='https:')return fail('平台未提供安全播放地址')
    return {url:url.href,level:media.level}
  }
  case 'lyrics':{
-   if(!validId(s,'song',arg))return fail('曲目标识无效')
+   if(!checkId('song',arg))return fail('曲目标识无效')
    const l=await p.lyrics(arg)
    return {lyrics:(l?.lines||[]).map((x:any)=>({time:Number(x.time)||0,text:String(x.text||''),translation:x.translation?String(x.translation):undefined})).filter((x:any)=>x.text.trim())}
  }
