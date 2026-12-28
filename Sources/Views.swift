@@ -525,19 +525,35 @@ struct PlayerBar:View{
     @EnvironmentObject var lib:Library
     @State private var moving=false
     @State private var pos=0.0
+    @State private var coverHover=false
     var body:some View{
         HStack(spacing:20){
             HStack(spacing:12){
                 if let t=lib.current{
-                    Cover(url:t.cover,radius:10).frame(width:52,height:52)
-                        .shadow(color:.black.opacity(0.14),radius:6,y:2)
-                    VStack(alignment:.leading,spacing:4){
-                        Text(t.title).font(.system(size:14,weight:.semibold)).foregroundStyle(primaryInk).lineLimit(1)
-                        HStack(spacing:5){
-                            Circle().fill(t.source.tint).frame(width:6,height:6)
-                            Text(t.artist+" · "+t.source.short).font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(1)
-                        }
-                    }
+                    Button{
+                        if lib.lyrics.isEmpty && !lib.lyricsLoading{lib.loadLyrics(for:t)}
+                        withAnimation(.spring(response:0.35,dampingFraction:0.88)){lib.showNowPlaying=true}
+                    }label:{
+                        HStack(spacing:12){
+                            Cover(url:t.cover,radius:10).frame(width:52,height:52)
+                                .shadow(color:.black.opacity(0.14),radius:6,y:2)
+                                .overlay{
+                                    if coverHover{
+                                        RoundedRectangle(cornerRadius:10,style:.continuous).fill(.black.opacity(0.45))
+                                        Image(systemName:"arrow.up.left.and.arrow.down.right")
+                                            .font(.system(size:14,weight:.semibold))
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+                            VStack(alignment:.leading,spacing:4){
+                                Text(t.title).font(.system(size:14,weight:.semibold)).foregroundStyle(primaryInk).lineLimit(1)
+                                HStack(spacing:5){
+                                    Circle().fill(t.source.tint).frame(width:6,height:6)
+                                    Text(t.artist+" · "+t.source.short).font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(1)
+                                }
+                            }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).onHover{coverHover=$0}.help("打开沉浸式播放界面")
                     Spacer(minLength:0)
                     let liked=lib.likes.contains{$0.key==t.key}
                     IconButton(liked ? "heart.fill":"heart","喜欢",liked){lib.toggleLike(t)}
@@ -640,6 +656,14 @@ struct Root:View{
         }
         .tint(accentInk)
         .frame(minWidth:1020,minHeight:700)
+        .overlay{
+            if lib.showNowPlaying,let t=lib.current{
+                NowPlayingView(track:t)
+                    .transition(.move(edge:.bottom).combined(with:.opacity))
+                    .zIndex(10)
+            }
+        }
+        .animation(.spring(response:0.35,dampingFraction:0.88),value:lib.showNowPlaying)
         .overlay(alignment:.bottom){
             if !lib.prompt.isEmpty{
                 Text(lib.prompt)

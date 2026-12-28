@@ -23,11 +23,15 @@ struct Mix:Codable,Identifiable {
     var id:String,source:Service,name:String,cover:String?
     var key:String {"\(source.rawValue)/\(id)"}
 }
+struct LyricLine:Codable,Identifiable,Hashable {
+    var time:Double, text:String, translation:String?
+    var id:String {"\(time)|\(text)"}
+}
 struct Profile:Codable {var nickname:String;var vipType:Int?}
 struct Reply:Decodable {
     var id:Int?,error:String?,status:String?,profile:Profile?,expired:Bool?
     var qrText:String?,image:String?,vault:String?
-    var tracks:[Track]?,playlists:[Mix]?,url:String?,level:String?,more:Bool?,cursor:String?
+    var tracks:[Track]?,playlists:[Mix]?,lyrics:[LyricLine]?,url:String?,level:String?,more:Bool?,cursor:String?
     var qr:NSImage? {
         if let image,let d=Data(base64Encoded:image){return NSImage(data:d)}
         guard let qrText,!qrText.isEmpty else{return nil}

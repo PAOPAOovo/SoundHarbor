@@ -44,6 +44,11 @@ func clock(_ sec:Double)->String {
     let catalog=Catalog()
     let appleWeb=AppleWeb()
     @Published var showSettings=false
+    @Published var showNowPlaying=false
+    @Published var lyrics=[LyricLine]()
+    @Published var lyricsLoading=false
+    private var lyricsCache=[String:[LyricLine]]()
+    private var lyricsTask:Task<Void,Never>?
     func openApple(_ url:URL?=nil){
         if playing || preparing{toggle()}
         appleWeb.open(url)
@@ -492,8 +497,28 @@ func clock(_ sec:Double)->String {
             throw primaryError
         }
     }
+    func loadLyrics(for t:Track){
+        lyricsTask?.cancel()
+        if let cached=lyricsCache[t.key]{lyrics=cached;lyricsLoading=false;return}
+        lyrics=[];lyricsLoading=true
+        guard t.source != .apple else{lyricsLoading=false;return}
+        let key=t.key
+        lyricsTask=Task{
+            defer{if self.current?.key==key{self.lyricsLoading=false}}
+            do{
+                let r=try await catalog.request(t.source,"lyrics",t.id,track:t)
+                try Task.checkCancellation()
+                let lines=r.lyrics ?? []
+                lyricsCache[key]=lines
+                if self.current?.key==key{self.lyrics=lines}
+            }catch{
+                if self.current?.key==key{self.lyrics=[]}
+            }
+        }
+    }
     func beginAudio(_ u:URL,_ id:Int){
         currentURL=u
+        if let t=current{loadLyrics(for:t)}
         let asset=AVURLAsset(url:u,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
         let item=AVPlayerItem(asset:asset)
         player.replaceCurrentItem(with:item)
@@ -640,6 +665,7 @@ func clock(_ sec:Double)->String {
             queue[idx]=next.track
         }
         current=next.track
+        loadLyrics(for:next.track)
         currentURL=next.url
         level=next.level
         duration=next.track.duration ?? 0

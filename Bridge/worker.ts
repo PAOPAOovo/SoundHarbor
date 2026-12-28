@@ -136,6 +136,11 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
    if(url.protocol!=='https:')return fail('平台未提供安全播放地址')
    return {url:url.href,level:media.level}
  }
+ case 'lyrics':{
+   if(!validId(s,'song',arg))return fail('曲目标识无效')
+   const l=await p.lyrics(arg)
+   return {lyrics:(l?.lines||[]).map((x:any)=>({time:Number(x.time)||0,text:String(x.text||''),translation:x.translation?String(x.translation):undefined})).filter((x:any)=>x.text.trim())}
+ }
  default:return fail('不支持的操作')
  }
 }

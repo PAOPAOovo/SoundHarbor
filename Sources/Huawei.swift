@@ -194,6 +194,17 @@ import WebKit
             }
             return Reply(playlists:mixes)
         }
+        if op=="lyrics"{
+            guard signedIn else{return Reply(lyrics:[])}
+            let r=try await rpc.call("source.lyrics.get",["ref":["source":"huawei","id":arg]])
+            let rows=r["lines"] as? [Fields] ?? []
+            let parsed=rows.compactMap{v->LyricLine? in
+                guard let txt=v["text"] as? String,!txt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
+                let t=(v["time"] as? Double) ?? Double(v["time"] as? Int ?? 0)
+                return LyricLine(time:t,text:txt,translation:v["translation"] as? String)
+            }
+            return Reply(lyrics:parsed)
+        }
         if op=="play"{
             guard signedIn,let track,track.source == .huawei,track.id==arg else{throw Problem("请登录华为音乐后播放")}
             var ref:Fields=["source":"huawei","id":arg,"title":track.title]
