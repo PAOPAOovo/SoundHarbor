@@ -9,30 +9,32 @@ private struct NowPlayingBackdrop:View, Equatable {
     static func ==(lhs:Self,rhs:Self)->Bool { lhs.coverURL == rhs.coverURL }
     var body:some View {
         ZStack {
-            Color(red:0.06,green:0.06,blue:0.07)
+            Color(red:0.12,green:0.12,blue:0.14)
             if let url=coverURL {
                 AsyncImage(url:url) { phase in
                     if let img=phase.image {
                         img.resizable().scaledToFill()
-                            .scaleEffect(1.22)
-                            .blur(radius:54)
-                            .saturation(1.38)
-                            .opacity(0.68)
+                            .scaleEffect(1.24)
+                            .blur(radius:46)
+                            .saturation(1.45)
+                            .brightness(0.04)
+                            .opacity(0.96)
                     }
                 }
                 .allowsHitTesting(false)
             }
+            // Light frosted atmospheric scrim — preserves bright/white cover tones while keeping white lyrics crisp
             LinearGradient(
                 stops:[
-                    .init(color:Color.black.opacity(0.32),location:0),
-                    .init(color:Color.black.opacity(0.58),location:0.48),
-                    .init(color:Color.black.opacity(0.78),location:1)
+                    .init(color:Color.black.opacity(0.16),location:0),
+                    .init(color:Color.black.opacity(0.30),location:0.50),
+                    .init(color:Color.black.opacity(0.42),location:1)
                 ],
                 startPoint:.leading,endPoint:.trailing
             )
             RadialGradient(
-                colors:[Color.clear,Color.black.opacity(0.45)],
-                center:.center,startRadius:220,endRadius:900
+                colors:[Color.white.opacity(0.06),Color.black.opacity(0.22)],
+                center:.topLeading,startRadius:120,endRadius:960
             )
         }
         .clipped()
