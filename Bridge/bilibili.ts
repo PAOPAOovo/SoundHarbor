@@ -3,9 +3,26 @@ import { session } from './memory'
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
 const REFERER = 'https://www.bilibili.com/'
 
+let cachedBuvid = ''
+async function ensureBuvid(): Promise<string> {
+  if (cachedBuvid) return cachedBuvid
+  try {
+    const r = await fetch('https://api.bilibili.com/x/frontend/finger/spi', {
+      headers: { 'User-Agent': UA, Referer: REFERER },
+      signal: AbortSignal.timeout(6000),
+    })
+    const j: any = await r.json().catch(() => null)
+    const b3 = j?.data?.b_3, b4 = j?.data?.b_4
+    if (b3) cachedBuvid = b4 ? `buvid3=${b3}; buvid4=${b4}` : `buvid3=${b3}`
+  } catch {}
+  return cachedBuvid
+}
+
 function cookieHeader(): string {
   const c = session.get('bilibili')?.cookie || {}
-  return Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ')
+  const pairs = Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`)
+  if (cachedBuvid && !c.buvid3) pairs.push(cachedBuvid)
+  return pairs.join('; ')
 }
 
 function parseSetCookie(resp: Response): Record<string, string> {
@@ -20,6 +37,7 @@ function parseSetCookie(resp: Response): Record<string, string> {
 }
 
 async function biliFetch(url: string, withAuth = true): Promise<any> {
+  if (withAuth && !cachedBuvid) await ensureBuvid()
   const headers: Record<string, string> = { 'User-Agent': UA, Referer: REFERER }
   const ck = withAuth ? cookieHeader() : ''
   if (ck) headers.Cookie = ck
