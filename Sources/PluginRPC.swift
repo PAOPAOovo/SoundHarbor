@@ -6,11 +6,11 @@ typealias Fields = [String:Any]
 
 // The helper is part of the signed app. Never run a cached or downloaded file.
 enum SourcePackage {
-    static let version="1.0.0"
-    static let releases=URL(string:"https://github.com/talongao/tinglan/releases/latest")!
+    static let version="1.1.0-sh"
+    static let releases=URL(string:"https://github.com/PAOPAOovo/SoundHarbor/releases")!
     static let disclaimer=URL(string:"https://github.com/talongao/tinglan/blob/v0.0.3-build.64/docs/DISCLAIMER.md")!
     static let zipHash="62a3e12fda7a8a991ef0de3c0904af8c98c6eb56efd392d5b45cb5718d810d09"
-    static let binHash="b9061b8929beb88a1e2c8782396f01ef6f8fce24facb516465f2dac508e9bdbc"
+    static let binHash="71b80eb640c102019d3a905bd4a845fbdd85f4b5a70af3a186f20a64d98be90b"
     static func digest(_ data:Data)->String{SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()}
     static func location()throws->URL{
         guard let dir=Bundle.main.executableURL?.deletingLastPathComponent() else{throw Problem("无法定位声屿安装目录")}
@@ -18,7 +18,7 @@ enum SourcePackage {
     }
     static func validate(_ file:URL)throws{
         guard let info=try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
-              info.isRegularFile==true,info.isSymbolicLink != true,info.fileSize==6778066,
+              info.isRegularFile==true,info.isSymbolicLink != true,info.fileSize==6756864,
               FileManager.default.isExecutableFile(atPath:file.path),
               let bytes=try? Data(contentsOf:file),digest(bytes)==binHash
         else{throw Problem("内置华为音乐组件缺失或校验失败，请重新安装完整的声屿应用")}
@@ -67,7 +67,7 @@ enum SourcePackage {
 struct PluginFrames {
     private var buffer=Data()
     static let marker=Data("\r\n\r\n".utf8)
-    static let max=16*1024*1024
+    static let max=32*1024*1024
     static func frame(_ value:Fields)throws->Data{
         let data=try JSONSerialization.data(withJSONObject:value)
         guard data.count<=max else{throw Problem("插件请求超出限制")}

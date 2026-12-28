@@ -96,7 +96,7 @@ struct AccountPage:View {
                             }else if s == .apple && !AppleCatalog.enabled{
                                 Text("通过内置 Apple 官方网页登录并播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
                             }else if s == .huawei{
-                                Text("内置听澜第三方音源 · 授权前请核对风险说明").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                                Text("内置华为音乐组件 · 支持超大歌单与完整播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
                             }else{
                                 Text("扫码登录后可同步歌单与每日推荐").font(.system(size:12.5)).foregroundStyle(secondaryInk)
                             }
@@ -130,7 +130,7 @@ struct AccountPage:View {
 struct PreferencesPanel:View{
     @EnvironmentObject var lib:Library
     @State private var checking=false
-    @State private var version="听澜音源 "+SourcePackage.version
+    @State private var version="内置华为音源 "+SourcePackage.version+"（32 MB 大歌单支持）"
     @Environment(\.dismiss) var dismiss
     var body:some View{
         VStack(alignment:.leading,spacing:20){
@@ -162,20 +162,12 @@ struct PreferencesPanel:View{
             HStack{
                 VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}
                 Spacer()
-                Button(checking ? "正在检查…":"检查更新"){
-                    checking=true
-                    Task{
-                        defer{checking=false}
-                        do{version=SourcePackage.version+" · "+(try await SourcePackage.check().description)}
-                        catch{version="无法连接更新服务"}
-                    }
-                }.buttonStyle(ActionStyle()).disabled(checking)
                 Button(lib.huaweiEnabled ? "停用并退出":"启用"){
                     if lib.huaweiEnabled{lib.disableHuawei()}else{Task{await lib.enableHuawei()}}
                     dismiss()
                 }.buttonStyle(ActionStyle()).disabled(lib.huaweiBusy)
             }
-            HStack(spacing:16){Link("发布记录",destination:SourcePackage.releases);Link("授权与风险",destination:SourcePackage.disclaimer)}.font(.system(size:12.5))
+            HStack(spacing:16){Link("声屿发布页",destination:SourcePackage.releases);Link("授权与风险说明",destination:SourcePackage.disclaimer)}.font(.system(size:12.5))
             Divider()
             HStack{
                 Vinyl(size:24)

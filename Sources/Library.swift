@@ -113,6 +113,7 @@ func clock(_ sec:Double)->String {
     @Published var errors=[Service:String]()
     @Published var loaders=Set<Service>()
     @Published var likes=[Track]()
+    @Published var savedMixes=[Mix]()
     @Published var recent=[Track]()
     @Published var queue=[Track]()
     @Published var current:Track?
@@ -174,7 +175,7 @@ func clock(_ sec:Double)->String {
     init(){
         prefs=catalog.check ? UserDefaults(suiteName:"org.soundharbor.smoke")! : .standard
         if !catalog.check {
-            likes=restore("likes");recent=restore("recent")
+            likes=restore("likes");savedMixes=restoreMixes("savedMixes");recent=restore("recent")
             quality=prefs.string(forKey:"quality") ?? "exhigh"
             if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
             volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
@@ -215,7 +216,18 @@ func clock(_ sec:Double)->String {
         guard let d=prefs.data(forKey:key) else{return []}
         return (try? JSONDecoder().decode([Track].self,from:d)) ?? []
     }
+    private func restoreMixes(_ key:String)->[Mix]{
+        guard let d=prefs.data(forKey:key) else{return []}
+        return (try? JSONDecoder().decode([Mix].self,from:d)) ?? []
+    }
     func save(_ items:[Track],_ key:String){if !catalog.check{prefs.set(try? JSONEncoder().encode(items),forKey:key)}}
+    func saveMixes(_ items:[Mix],_ key:String){if !catalog.check{prefs.set(try? JSONEncoder().encode(items),forKey:key)}}
+    func isMixSaved(_ m:Mix)->Bool{savedMixes.contains{$0.key==m.key}}
+    func toggleSaveMix(_ m:Mix){
+        if isMixSaved(m){savedMixes.removeAll{$0.key==m.key};notify("已取消收藏歌单")}
+        else{savedMixes.insert(m,at:0);notify("已收藏到「我的歌单」")}
+        saveMixes(savedMixes,"savedMixes")
+    }
     func toggleLike(_ t:Track) {
         if likes.contains(where:{$0.key==t.key}){likes.removeAll{$0.key==t.key}}
         else{likes.insert(t,at:0)}

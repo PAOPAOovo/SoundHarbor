@@ -319,6 +319,10 @@ struct MixCard:View{
             .onHover{hover=$0}
             .animation(.easeOut(duration:0.16),value:hover)
             .help(mix.name)
+            .contextMenu{
+                let saved=lib.isMixSaved(mix)
+                Button(saved ? "取消收藏歌单":"收藏到我的歌单"){lib.toggleSaveMix(mix)}
+            }
     }
 }
 
@@ -339,7 +343,10 @@ struct Feed:View {
     }
     var body:some View {
         let q=localFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
-        let rawTracks=lib.tracks, rawMixes=lib.mixes
+        let rawTracks=lib.tracks
+        let platformMixes=lib.mixes
+        let savedFiltered = lib.page == .mine ? lib.savedMixes.filter{lib.filter == nil || $0.source == lib.filter} : []
+        let rawMixes = lib.page == .mine ? unique(savedFiltered + platformMixes, \.key) : platformMixes
         let tracks = (!q.isEmpty && canLocalFilter && lib.page != .mine) ? rawTracks.filter{
             $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || ($0.album?.lowercased().contains(q) ?? false)
         } : rawTracks
@@ -352,6 +359,12 @@ struct Feed:View {
             else if lib.page != .accounts{
                 HStack(spacing:14){
                     Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2)
+                    if case .list(let currentMix)=lib.page {
+                        let saved=lib.isMixSaved(currentMix)
+                        Button{lib.toggleSaveMix(currentMix)}label:{
+                            Label(saved ? "已收藏":"收藏歌单",systemImage:saved ? "bookmark.fill":"bookmark")
+                        }.buttonStyle(ActionStyle(strong:saved))
+                    }
                     Spacer()
                     if canLocalFilter && (!rawTracks.isEmpty || !rawMixes.isEmpty){
                         HStack(spacing:7){
