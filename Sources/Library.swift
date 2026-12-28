@@ -121,13 +121,30 @@ func clock(_ sec:Double)->String {
     @Published var time=0.0
     @Published var duration=0.0
     @Published var quality="exhigh"
-    @Published var volume=0.78 {didSet{player.volume=Float(volume);prefs.set(volume,forKey:"volume")}}
+    @Published var mixMode:MixMode = .smart {didSet{prefs.set(mixMode.rawValue,forKey:"mixMode");if mixMode == .off{cancelPrefetch();cancelCrossfade()}}}
+    @Published var mixingBadge=""
+    @Published var volume=0.78 {didSet{if !crossfadeActive{player.volume=Float(volume)};prefs.set(volume,forKey:"volume")}}
     @Published var repeatOne=false
     @Published var shuffle=false
     @Published var level=""
     private var generation=0,playID=0
     private var toastID=0
-    private let player=AVPlayer()
+    private var player=AVPlayer()
+    private var outgoingPlayer:AVPlayer?
+    private var standbyPlayer:AVPlayer?
+    private var mixTimer:Timer?
+    private var crossfadeActive=false
+    private var currentURL:URL?
+    private var prefetchTask:Task<Void,Never>?
+    private var prefetchKey:String?
+    private struct Prefetched {
+        let track:Track
+        let url:URL
+        let level:String
+        let player:AVPlayer
+        let plan:MixPlan
+    }
+    private var prefetched:Prefetched?
     private var endToken:NSObjectProtocol?
     private var tick:AnyCancellable?
     private var started=false
@@ -158,6 +175,7 @@ func clock(_ sec:Double)->String {
         if !catalog.check {
             likes=restore("likes");recent=restore("recent")
             quality=prefs.string(forKey:"quality") ?? "exhigh"
+            if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
             volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
         }
         player.volume=Float(volume)
@@ -319,7 +337,8 @@ func clock(_ sec:Double)->String {
             return
         }
         appleWeb.pause()
-        stop()
+        let shouldQuickFade = mixMode != .off && playing && !isApple && current != nil
+        stop(quickFade:shouldQuickFade)
         let id=playID
         current=t;queue=unique(list.filter{accounts[$0.source] != nil},\.key)
         if !queue.contains(where:{$0.key==t.key}){queue.insert(t,at:0)}
@@ -349,8 +368,10 @@ func clock(_ sec:Double)->String {
         }
     }
     func beginAudio(_ u:URL,_ id:Int){
+        currentURL=u
         let item=AVPlayerItem(url:u)
         player.replaceCurrentItem(with:item)
+        player.volume=Float(volume)
         endToken=NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main){[weak self] _ in
             Task{@MainActor in if let self,self.playID==id{self.finished()}}
         }
@@ -364,11 +385,49 @@ func clock(_ sec:Double)->String {
         playing=true
     }
     #endif
-    func stop(){
+    private func cancelPrefetch(){
+        prefetchTask?.cancel();prefetchTask=nil;prefetchKey=nil
+        standbyPlayer?.pause();standbyPlayer?.replaceCurrentItem(with:nil);standbyPlayer=nil
+        prefetched=nil
+    }
+    private func cancelCrossfade(){
+        mixTimer?.invalidate();mixTimer=nil
+        outgoingPlayer?.pause();outgoingPlayer?.replaceCurrentItem(with:nil);outgoingPlayer=nil
+        crossfadeActive=false;mixingBadge=""
+        player.volume=Float(volume)
+    }
+    private func fadeOutQuickly(_ old:AVPlayer){
+        cancelCrossfade()
+        outgoingPlayer=old
+        let startVol=old.volume
+        let start=Date(), dur=0.32
+        mixTimer=Timer.scheduledTimer(withTimeInterval:1.0/30.0,repeats:true){[weak self] t in
+            Task{@MainActor in
+                guard let self else{t.invalidate();return}
+                let p=min(1.0,Date().timeIntervalSince(start)/dur)
+                self.outgoingPlayer?.volume=startVol*Float(1.0-p)
+                if p>=1.0{
+                    t.invalidate();self.mixTimer=nil
+                    self.outgoingPlayer?.pause();self.outgoingPlayer?.replaceCurrentItem(with:nil);self.outgoingPlayer=nil
+                }
+            }
+        }
+    }
+    func stop(quickFade:Bool=false){
         playID+=1;preparing=false;playing=false;started=false
+        cancelPrefetch()
         if isApple && AppleCatalog.authorized {apple.stop()}
         if let token=endToken{NotificationCenter.default.removeObserver(token);endToken=nil}
-        player.pause();player.replaceCurrentItem(with:nil)
+        currentURL=nil
+        if quickFade{
+            let old=player
+            player=AVPlayer()
+            player.volume=Float(volume)
+            fadeOutQuickly(old)
+        }else{
+            cancelCrossfade()
+            player.pause();player.replaceCurrentItem(with:nil)
+        }
     }
     func toggle(){
         if !playing{appleWeb.pause()}
@@ -379,13 +438,119 @@ func clock(_ sec:Double)->String {
             else if started {Task{do{try await apple.play();playing=true}catch{notify(error.localizedDescription)}}}
             else{play(t,queue)}
         } else if let item=player.currentItem,item.status != .failed {
-            if playing{player.pause()}else{player.play()};playing.toggle()
+            if playing{cancelCrossfade();player.pause()}else{player.play()};playing.toggle()
         }else{play(t,queue)}
     }
     func seek(_ t:Double){
         if isApple && AppleCatalog.authorized{apple.playbackTime=t}
-        else{player.seek(to:CMTime(seconds:t,preferredTimescale:600))}
+        else{
+            cancelCrossfade()
+            player.seek(to:CMTime(seconds:t,preferredTimescale:600))
+        }
         time=t
+    }
+    private func nextQueueTrack()->Track?{
+        guard !queue.isEmpty else{return nil}
+        let i=queue.firstIndex{$0.key==current?.key} ?? -1
+        var j=(i+1)%queue.count
+        if shuffle,queue.count>1 {j=(i+Int.random(in:1..<queue.count))%queue.count}
+        let candidate=queue[j]
+        guard candidate.key != current?.key, candidate.source != .apple, accounts[candidate.source] != nil else{return nil}
+        return candidate
+    }
+    private func maybePrefetch(for t:Track,id:Int){
+        guard prefetchKey != t.key, prefetched == nil, !crossfadeActive else{return}
+        guard let next=nextQueueTrack() else{return}
+        prefetchKey=t.key
+        let mode=mixMode, outURL=currentURL, outDur=duration, q=quality
+        prefetchTask=Task{
+            do{
+                let r=try await catalog.request(next.source,"play",next.id,quality:q,track:next)
+                try Task.checkCancellation()
+                guard playID==id, let nextURL=r.url.flatMap(URL.init), nextURL.scheme=="https" else{return}
+                let nextLevel=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
+                let standby=AVPlayer(playerItem:AVPlayerItem(url:nextURL))
+                standby.automaticallyWaitsToMinimizeStalling=false
+                standby.volume=0
+                self.standbyPlayer=standby
+
+                let plan:MixPlan
+                if mode == .smart {
+                    async let introCue = AudioAnalyzer.analyzeIntro(nextURL)
+                    async let outroSec:Double? = outURL != nil ? AudioAnalyzer.analyzeOutro(outURL!) : nil
+                    let (cue, outFade) = await (introCue, outroSec)
+                    try Task.checkCancellation()
+                    plan = AudioAnalyzer.buildPlan(mode:.smart, outgoingOutro:outFade, outgoingDuration:outDur, incoming:cue)
+                }else{
+                    plan = AudioAnalyzer.buildPlan(mode:.standard, outgoingOutro:nil, outgoingDuration:outDur, incoming:TrackCue())
+                }
+                guard playID==id else{standby.pause();standby.replaceCurrentItem(with:nil);return}
+                if plan.cueIn > 0.1 {
+                    await standby.seek(to:CMTime(seconds:plan.cueIn,preferredTimescale:600))
+                }
+                guard playID==id else{standby.pause();standby.replaceCurrentItem(with:nil);return}
+                self.prefetched=Prefetched(track:next,url:nextURL,level:nextLevel,player:standby,plan:plan)
+            }catch{}
+        }
+    }
+    private func performCrossfade(_ next:Prefetched){
+        cancelCrossfade()
+        playID+=1
+        let id=playID
+        if let token=endToken{NotificationCenter.default.removeObserver(token);endToken=nil}
+
+        let oldPlayer=player
+        outgoingPlayer=oldPlayer
+        player=next.player
+        standbyPlayer=nil
+        prefetched=nil
+        prefetchKey=nil
+        prefetchTask=nil
+
+        current=next.track
+        currentURL=next.url
+        level=next.level
+        duration=next.track.duration ?? 0
+        time=next.plan.cueIn
+        started=true
+        playing=true
+        preparing=false
+        crossfadeActive=true
+        mixingBadge=next.plan.summary
+
+        recent.removeAll{$0.key==next.track.key}
+        recent.insert(next.track,at:0)
+        if recent.count>150{recent=Array(recent.prefix(150))}
+        save(recent,"recent")
+
+        if let item=player.currentItem {
+            endToken=NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main){[weak self] _ in
+                Task{@MainActor in if let self,self.playID==id{self.finished()}}
+            }
+        }
+
+        player.volume=0
+        player.play()
+        let fadeDur=max(0.8,next.plan.duration)
+        let start=Date()
+        mixTimer=Timer.scheduledTimer(withTimeInterval:1.0/30.0,repeats:true){[weak self] timer in
+            Task{@MainActor in
+                guard let self, self.playID==id else{timer.invalidate();return}
+                let p=min(1.0,Date().timeIntervalSince(start)/fadeDur)
+                let s=p*p*(3.0-2.0*p)
+                let outGain=cos(s * .pi / 2.0)
+                let inGain=sin(s * .pi / 2.0)
+                self.outgoingPlayer?.volume=Float(outGain * self.volume)
+                self.player.volume=Float(inGain * self.volume)
+                if p>=1.0{
+                    timer.invalidate();self.mixTimer=nil
+                    self.outgoingPlayer?.pause();self.outgoingPlayer?.replaceCurrentItem(with:nil);self.outgoingPlayer=nil
+                    self.player.volume=Float(self.volume)
+                    self.crossfadeActive=false
+                    self.mixingBadge=""
+                }
+            }
+        }
     }
     func skip(_ step:Int){
         guard !queue.isEmpty else{return}
@@ -405,6 +570,16 @@ func clock(_ sec:Double)->String {
             started=true
             recent=Array(([t]+recent.filter{$0.key != t.key}).prefix(150))
             save(recent,"recent")
+        }
+        if !isApple && mixMode != .off && !repeatOne && duration > 20 && pos.isFinite {
+            let remaining = duration - pos
+            if remaining <= 20 && remaining > 3 && prefetched == nil {
+                maybePrefetch(for:t, id:playID)
+            }
+            if let next=prefetched, remaining <= next.plan.triggerRemaining, !crossfadeActive {
+                performCrossfade(next)
+                return
+            }
         }
         if isApple && started && apple.state.playbackStatus == .stopped{finished()}
     }

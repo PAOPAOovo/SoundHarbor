@@ -524,7 +524,16 @@ struct PlayerBar:View{
             }.frame(maxWidth:.infinity)
             HStack(spacing:8){
                 Spacer()
-                if !lib.level.isEmpty{
+                if !lib.mixingBadge.isEmpty{
+                    HStack(spacing:4){
+                        Image(systemName:"infinity").font(.system(size:10,weight:.bold))
+                        Text(lib.mixingBadge).font(.system(size:10.5,weight:.semibold)).lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal,8).padding(.vertical,3)
+                    .background(LinearGradient(colors:[accentInk,recordLabel],startPoint:.leading,endPoint:.trailing),in:Capsule())
+                    .transition(.scale(scale:0.9).combined(with:.opacity))
+                }else if !lib.level.isEmpty{
                     Text(lib.level)
                         .font(.system(size:10.5,weight:.semibold))
                         .foregroundStyle(accentInk)
@@ -532,11 +541,18 @@ struct PlayerBar:View{
                         .background(accentSoft,in:Capsule())
                 }
                 if !lib.isApple{
+                    IconButton("infinity","无缝切歌：\(lib.mixMode.title)（点击切换）",lib.mixMode != .off,size:13.5){
+                        switch lib.mixMode {
+                        case .smart: lib.mixMode = .standard; lib.notify("无缝切歌：柔和淡化（4秒）")
+                        case .standard: lib.mixMode = .off; lib.notify("已关闭无缝切歌")
+                        case .off: lib.mixMode = .smart; lib.notify("已开启智能混音（自动分析节奏与能量）")
+                        }
+                    }
                     IconButton(lib.volume>0 ? "speaker.wave.2":"speaker.slash","静音",size:13.5){lib.volume=lib.volume>0 ? 0:0.75}
-                    Slider(value:$lib.volume,in:0...1).controlSize(.mini).frame(width:82)
+                    Slider(value:$lib.volume,in:0...1).controlSize(.mini).frame(width:74)
                 }
                 IconButton("list.bullet","播放队列",lib.page == .queue,size:15){lib.go(.queue)}
-            }.frame(width:255)
+            }.frame(width:270).animation(.easeOut(duration:0.2),value:lib.mixingBadge)
         }
         .padding(.horizontal,24).frame(height:84)
         .background(cardBG)

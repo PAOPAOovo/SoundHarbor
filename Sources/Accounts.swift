@@ -148,6 +148,16 @@ struct PreferencesPanel:View{
                 Picker("首选音质",selection:$lib.quality){Text("高品质").tag("exhigh");Text("无损优先").tag("lossless")}.labelsHidden().pickerStyle(.segmented).frame(width:192)
                     .onChange(of:lib.quality){_,v in UserDefaults.standard.set(v,forKey:"quality")}
             }
+            HStack{
+                VStack(alignment:.leading,spacing:2){
+                    Text("无缝切歌").font(.system(size:14,weight:.medium))
+                    Text(lib.mixMode.detail).font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(2)
+                }
+                Spacer()
+                Picker("无缝切歌",selection:$lib.mixMode){
+                    ForEach(MixMode.allCases){m in Text(m.title).tag(m)}
+                }.labelsHidden().pickerStyle(.segmented).frame(width:214)
+            }
             Divider()
             HStack{
                 VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}
