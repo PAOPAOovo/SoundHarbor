@@ -76,7 +76,7 @@ struct Profile:Codable {var nickname:String;var vipType:Int?}
 struct Reply:Decodable {
     var id:Int?,error:String?,status:String?,profile:Profile?,expired:Bool?
     var qrText:String?,image:String?,vault:String?
-    var tracks:[Track]?,playlists:[Mix]?,artists:[Artist]?,lyrics:[LyricLine]?,url:String?,level:String?,more:Bool?,cursor:String?
+    var tracks:[Track]?,playlists:[Mix]?,artists:[Artist]?,lyrics:[LyricLine]?,cookies:[String:String]?,url:String?,level:String?,more:Bool?,cursor:String?
     var qr:NSImage? {
         if let image,let d=Data(base64Encoded:image){return NSImage(data:d)}
         guard let qrText,!qrText.isEmpty else{return nil}

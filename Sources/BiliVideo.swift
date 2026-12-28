@@ -12,7 +12,7 @@ import WebKit
         URL(string:"https://www.bilibili.com/video/\(bvid)")!
     }
 
-    func open(_ track:Track){
+    func open(_ track:Track,cookies:[String:String]=[:]){
         currentTrack=track
         if player == nil {
             let config=WKWebViewConfiguration()
@@ -26,7 +26,27 @@ import WebKit
             player=v
         }
         failed=false;loading=true
-        player?.load(URLRequest(url:Self.videoURL(for:track.id),timeoutInterval:35))
+        let target=Self.videoURL(for:track.id)
+        guard let v=player else{return}
+        if cookies.isEmpty {
+            v.load(URLRequest(url:target,timeoutInterval:35))
+            return
+        }
+        let store=v.configuration.websiteDataStore.httpCookieStore
+        Task {
+            for (k,val) in cookies where !val.isEmpty {
+                if let c=HTTPCookie(properties:[
+                    .domain:".bilibili.com",
+                    .path:"/",
+                    .name:k,
+                    .value:val,
+                    .secure:"TRUE"
+                ]) {
+                    await store.setCookie(c)
+                }
+            }
+            v.load(URLRequest(url:target,timeoutInterval:35))
+        }
     }
 
     func reload(){

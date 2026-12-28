@@ -73,8 +73,11 @@ func clock(_ sec:Double)->String {
     func openBiliVideo(_ t:Track){
         if playing || preparing{toggle()}
         appleWeb.pause()
-        biliWeb.open(t)
         go(.biliVideo(t))
+        Task{
+            let ck=(try? await catalog.request(.bilibili,"cookies").cookies) ?? [:]
+            biliWeb.open(t,cookies:ck)
+        }
     }
     @Published var huaweiEnabled=false
     @Published var huaweiBusy=false

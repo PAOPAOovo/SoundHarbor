@@ -172,6 +172,7 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
    const l=await p.lyrics(arg)
    return {lyrics:(l?.lines||[]).map((x:any)=>({time:Number(x.time)||0,text:String(x.text||''),translation:x.translation?String(x.translation):undefined})).filter((x:any)=>x.text.trim())}
  }
+ case 'cookies': return {cookies:s==='bilibili'?(session.get('bilibili')?.cookie||{}):{}}
  case 'scrobble':{
    if(s!=='netease'||!session.get('netease')||!validId('netease','song',arg))return {}
    const secs=Math.max(15,Math.min(3600,Math.round(Number(offset)||30)))
