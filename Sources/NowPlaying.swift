@@ -1,96 +1,219 @@
 import SwiftUI
+import AppKit
+import QuartzCore
 
-struct TurntableView:View {
-    let coverURL:String?
+// MARK: - 1. Isolated Static Backdrop (0 redraws during playback)
+
+private struct NowPlayingBackdrop:View, Equatable {
+    let coverURL:URL?
+    static func ==(lhs:Self,rhs:Self)->Bool { lhs.coverURL == rhs.coverURL }
+    var body:some View {
+        ZStack {
+            Color(red:0.06,green:0.06,blue:0.07)
+            if let url=coverURL {
+                AsyncImage(url:url) { phase in
+                    if let img=phase.image {
+                        img.resizable().scaledToFill()
+                            .scaleEffect(1.22)
+                            .blur(radius:54)
+                            .saturation(1.38)
+                            .opacity(0.68)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            LinearGradient(
+                stops:[
+                    .init(color:Color.black.opacity(0.32),location:0),
+                    .init(color:Color.black.opacity(0.58),location:0.48),
+                    .init(color:Color.black.opacity(0.78),location:1)
+                ],
+                startPoint:.leading,endPoint:.trailing
+            )
+            RadialGradient(
+                colors:[Color.clear,Color.black.opacity(0.45)],
+                center:.center,startRadius:220,endRadius:900
+            )
+        }
+        .clipped()
+        .drawingGroup()
+    }
+}
+
+// MARK: - 2. True 120Hz GPU-Spinning Vinyl Disc (CABasicAnimation, 0% CPU)
+
+private struct GPUVinylSpinner:NSViewRepresentable {
+    let playing:Bool
+    let coverURL:URL?
+    let size:CGFloat
+
+    func makeNSView(context:Context) -> VinylCanvasView {
+        let v = VinylCanvasView(size:size)
+        v.update(coverURL:coverURL, playing:playing)
+        return v
+    }
+    func updateNSView(_ nsView:VinylCanvasView, context:Context) {
+        nsView.update(coverURL:coverURL, playing:playing)
+    }
+
+    final class VinylCanvasView:NSView {
+        private let discLayer = CALayer()
+        private let coverLayer = CALayer()
+        private var currentURL:URL?
+        private var isSpinning = false
+        private let discSize:CGFloat
+
+        init(size:CGFloat) {
+            self.discSize = size
+            super.init(frame:NSRect(x:0,y:0,width:size,height:size))
+            wantsLayer = true
+            layer?.masksToBounds = false
+            setupLayers()
+        }
+        required init?(coder:NSCoder) { fatalError() }
+
+        private func setupLayers() {
+            let s = discSize
+            discLayer.frame = CGRect(x:0,y:0,width:s,height:s)
+            discLayer.cornerRadius = s / 2
+            discLayer.masksToBounds = true
+            discLayer.backgroundColor = NSColor(white:0.06,alpha:1).cgColor
+
+            // Render vinyl grooves once into a crisp Retina image
+            discLayer.contents = Self.renderVinylTexture(size:s)
+            discLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
+
+            let coverSize = s * 0.60
+            coverLayer.frame = CGRect(x:(s - coverSize)/2, y:(s - coverSize)/2, width:coverSize, height:coverSize)
+            coverLayer.cornerRadius = coverSize / 2
+            coverLayer.masksToBounds = true
+            coverLayer.contentsGravity = .resizeAspectFill
+            coverLayer.borderWidth = 3.5
+            coverLayer.borderColor = NSColor.black.withAlphaComponent(0.75).cgColor
+            coverLayer.backgroundColor = NSColor(white:0.15,alpha:1).cgColor
+            discLayer.addSublayer(coverLayer)
+
+            let spindle = CALayer()
+            spindle.frame = CGRect(x:(s - 16)/2, y:(s - 16)/2, width:16, height:16)
+            spindle.cornerRadius = 8
+            spindle.backgroundColor = NSColor(white:0.10,alpha:1).cgColor
+            spindle.borderWidth = 1.2
+            spindle.borderColor = NSColor.white.withAlphaComponent(0.38).cgColor
+            discLayer.addSublayer(spindle)
+
+            layer?.addSublayer(discLayer)
+
+            // Start continuous GPU rotation animation (paused/resumed via layer speed/timeOffset)
+            let spin = CABasicAnimation(keyPath:"transform.rotation.z")
+            spin.fromValue = 0
+            spin.toValue = -Double.pi * 2 // clockwise in macOS flipped=false coords
+            spin.duration = 16.0
+            spin.repeatCount = .infinity
+            spin.isRemovedOnCompletion = false
+            discLayer.add(spin, forKey:"spin")
+            discLayer.speed = 0
+        }
+
+        func update(coverURL:URL?, playing:Bool) {
+            if coverURL != currentURL {
+                currentURL = coverURL
+                if let url = coverURL {
+                    Task {
+                        if let (data,_) = try? await URLSession.shared.data(from:url),
+                           let img = NSImage(data:data) {
+                            await MainActor.run {
+                                if self.currentURL == url {
+                                    self.coverLayer.contents = img
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    coverLayer.contents = nil
+                }
+            }
+            if playing != isSpinning {
+                isSpinning = playing
+                if playing {
+                    let pausedTime = discLayer.timeOffset
+                    discLayer.speed = 1.0
+                    discLayer.timeOffset = 0
+                    discLayer.beginTime = 0
+                    let timeSincePause = discLayer.convertTime(CACurrentMediaTime(), from:nil) - pausedTime
+                    discLayer.beginTime = timeSincePause
+                } else {
+                    let pausedTime = discLayer.convertTime(CACurrentMediaTime(), from:nil)
+                    discLayer.speed = 0
+                    discLayer.timeOffset = pausedTime
+                }
+            }
+        }
+
+        private static func renderVinylTexture(size:CGFloat) -> CGImage? {
+            let scale:CGFloat = 2
+            let px = Int(size * scale)
+            guard let ctx = CGContext(
+                data:nil, width:px, height:px, bitsPerComponent:8, bytesPerRow:0,
+                space:CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return nil }
+            ctx.scaleBy(x:scale, y:scale)
+            let center = CGPoint(x:size/2, y:size/2)
+            let colors = [NSColor(white:0.15,alpha:1).cgColor, NSColor(white:0.04,alpha:1).cgColor, NSColor(white:0.10,alpha:1).cgColor, NSColor(white:0.03,alpha:1).cgColor] as CFArray
+            if let grad = CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(), colors:colors, locations:[0.0,0.45,0.72,1.0]) {
+                ctx.drawRadialGradient(grad, startCenter:center, startRadius:size*0.24, endCenter:center, endRadius:size*0.5, options:.drawsAfterEndLocation)
+            }
+            for i in 0..<18 {
+                let r = size * (0.315 + 0.0095 * CGFloat(i))
+                ctx.setStrokeColor(NSColor.white.withAlphaComponent(i % 4 == 0 ? 0.085 : 0.032).cgColor)
+                ctx.setLineWidth(0.55)
+                ctx.addEllipse(in:CGRect(x:center.x - r, y:center.y - r, width:r*2, height:r*2))
+                ctx.strokePath()
+            }
+            return ctx.makeImage()
+        }
+    }
+}
+
+private struct TurntableView:View, Equatable {
+    let coverURL:URL?
     let playing:Bool
     let size:CGFloat
 
-    @State private var baseAngle:Double = 0
-    @State private var spinStart:Date? = nil
-    private let degreesPerSecond:Double = 24.0 // ~15s per revolution, calm & realistic
-
-    private func currentAngle(at date:Date) -> Double {
-        guard playing, let start = spinStart else { return baseAngle }
-        return baseAngle + date.timeIntervalSince(start) * degreesPerSecond
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.coverURL == rhs.coverURL && lhs.playing == rhs.playing && lhs.size == rhs.size
     }
 
     var body:some View {
         ZStack(alignment:.topTrailing) {
-            // Platter + spinning vinyl disc
-            TimelineView(.animation(minimumInterval:1.0/30.0, paused:!playing)) { timeline in
-                let angle = currentAngle(at:timeline.date)
-                ZStack {
-                    // Subtle frosted platter halo
-                    Circle()
-                        .fill(Color.white.opacity(0.06))
-                        .frame(width:size + 18, height:size + 18)
-                        .overlay(Circle().stroke(Color.white.opacity(0.10), lineWidth:1))
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(0.06))
+                    .frame(width:size + 18, height:size + 18)
+                    .overlay(Circle().stroke(Color.white.opacity(0.11), lineWidth:1))
 
-                    // Spinning black vinyl + grooves + center album label (cached as one GPU texture)
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors:[Color(white:0.14),Color(white:0.05),Color(white:0.09),Color(white:0.03)],
-                                    center:.center, startRadius:size * 0.22, endRadius:size * 0.5
-                                )
-                            )
-                        ForEach(0..<10, id:\.self) { i in
-                            Circle()
-                                .stroke(Color.white.opacity(i % 3 == 0 ? 0.09 : 0.035), lineWidth:0.6)
-                                .padding(size * (0.05 + 0.023 * CGFloat(i)))
-                        }
-                        Cover(url:coverURL, radius:size * 0.30)
-                            .frame(width:size * 0.60, height:size * 0.60)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(Color.black.opacity(0.7), lineWidth:4))
-                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth:0.8))
-
-                        Circle()
-                            .fill(Color(white:0.12))
-                            .frame(width:16, height:16)
-                            .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth:1.2))
-                    }
+                GPUVinylSpinner(playing:playing, coverURL:coverURL, size:size)
                     .frame(width:size, height:size)
-                    .drawingGroup()
-                    .rotationEffect(.degrees(angle))
 
-                    // Stationary realistic vinyl light reflection sheen
-                    Circle()
-                        .fill(
-                            AngularGradient(
-                                colors:[
-                                    .clear, .white.opacity(0.11), .clear, .clear,
-                                    .white.opacity(0.08), .clear, .clear
-                                ],
-                                center:.center
-                            )
+                // Stationary glossy specular highlight
+                Circle()
+                    .fill(
+                        AngularGradient(
+                            colors:[.clear, .white.opacity(0.11), .clear, .clear, .white.opacity(0.07), .clear, .clear],
+                            center:.center
                         )
-                        .frame(width:size, height:size)
-                        .allowsHitTesting(false)
-                }
-                .shadow(color:.black.opacity(0.55), radius:26, y:14)
+                    )
+                    .frame(width:size, height:size)
+                    .allowsHitTesting(false)
             }
+            .shadow(color:.black.opacity(0.52), radius:24, y:12)
             .padding(.top, 26)
             .padding(.trailing, 18)
 
-            // Realistic metallic Tonearm (唱针)
             TonearmView(length:size * 0.54)
                 .rotationEffect(.degrees(playing ? 4 : -26), anchor:UnitPoint(x:0.5, y:0.12))
-                .animation(.spring(response:0.58, dampingFraction:0.78), value:playing)
+                .animation(.spring(response:0.55, dampingFraction:0.80), value:playing)
                 .offset(x:8, y:-4)
-        }
-        .onAppear {
-            if playing { spinStart = Date() }
-        }
-        .onChange(of:playing) { _, isNowPlaying in
-            if isNowPlaying {
-                spinStart = Date()
-            } else if let start = spinStart {
-                baseAngle = (baseAngle + Date().timeIntervalSince(start) * degreesPerSecond)
-                    .truncatingRemainder(dividingBy:360)
-                spinStart = nil
-            }
         }
     }
 }
@@ -99,7 +222,6 @@ private struct TonearmView:View {
     let length:CGFloat
     var body:some View {
         ZStack(alignment:.top) {
-            // Arm shaft + angled headshell
             Path { p in
                 let cx:CGFloat = 24
                 let topY:CGFloat = 22
@@ -116,7 +238,6 @@ private struct TonearmView:View {
             )
             .shadow(color:.black.opacity(0.45), radius:4, y:3)
 
-            // Headshell / stylus cartridge at tip
             RoundedRectangle(cornerRadius:3.5, style:.continuous)
                 .fill(LinearGradient(colors:[Color(white:0.28),Color(white:0.14)], startPoint:.top, endPoint:.bottom))
                 .frame(width:12, height:22)
@@ -125,7 +246,6 @@ private struct TonearmView:View {
                 .offset(x:-length * 0.24, y:18 + length - 10)
                 .shadow(color:.black.opacity(0.5), radius:4, y:2)
 
-            // Pivot base
             ZStack {
                 Circle()
                     .fill(RadialGradient(colors:[Color(white:0.85),Color(white:0.42)], center:.topLeading, startRadius:2, endRadius:22))
@@ -143,12 +263,7 @@ private struct TonearmView:View {
     }
 }
 
-private struct LyricYKey:PreferenceKey {
-    static var defaultValue:[Int:CGFloat] = [:]
-    static func reduce(value:inout [Int:CGFloat], nextValue:()->[Int:CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith:{ _, new in new })
-    }
-}
+// MARK: - 3. Isolated 120Hz Silky Lyrics Stage (Only updates when activeIndex changes!)
 
 private struct ScrollWheelOverlay:NSViewRepresentable {
     var onScroll:(CGFloat)->Void
@@ -180,16 +295,147 @@ private struct ScrollWheelOverlay:NSViewRepresentable {
     }
 }
 
+private struct LyricsStageView:View, Equatable {
+    let trackKey:String
+    let lyrics:[LyricLine]
+    let loading:Bool
+    let activeIndex:Int
+    let onSeek:(Double)->Void
+
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.trackKey == rhs.trackKey && lhs.loading == rhs.loading && lhs.activeIndex == rhs.activeIndex && lhs.lyrics.count == rhs.lyrics.count
+    }
+
+    @State private var hoveredLine:Int?
+    @State private var manualOffset:CGFloat=0
+    @State private var manualBrowsing=false
+    @State private var resumeTask:Task<Void,Never>?
+
+    private func rowHeight(for line:LyricLine, width:CGFloat) -> CGFloat {
+        let charsPerLine = max(12, Int((width - 44) / 23))
+        let mainLines = max(1, (line.text.count + charsPerLine - 1) / charsPerLine)
+        let transH:CGFloat = (line.translation?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false) ? 24 : 0
+        return CGFloat(mainLines) * 32 + transH + 10
+    }
+
+    var body:some View {
+        if loading {
+            VStack(spacing:12) {
+                ProgressView().controlSize(.regular)
+                Text("正在获取歌词…").font(.system(size:14)).foregroundStyle(.white.opacity(0.55))
+            }
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }else if lyrics.isEmpty {
+            VStack(spacing:10) {
+                Image(systemName:"music.quarternote.3").font(.system(size:30)).foregroundStyle(.white.opacity(0.32))
+                Text("暂无同步歌词，请静心欣赏").font(.system(size:15,weight:.medium)).foregroundStyle(.white.opacity(0.48))
+            }
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }else{
+            GeometryReader { geo in
+                let w = max(260, geo.size.width)
+                let spacing:CGFloat = 20
+                let heights = lyrics.map { rowHeight(for:$0, width:w) }
+                let centers:[CGFloat] = {
+                    var res = [CGFloat](); res.reserveCapacity(heights.count)
+                    var y:CGFloat = 0
+                    for h in heights {
+                        res.append(y + h / 2)
+                        y += h + spacing
+                    }
+                    return res
+                }()
+                let focusY = geo.size.height * 0.44
+                let targetIdx = min(max(0, activeIndex), max(0, centers.count - 1))
+                let autoY = focusY - (centers.isEmpty ? 0 : centers[targetIdx])
+                let totalH = heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * spacing
+                let minY = focusY - totalH - 40
+                let maxY = focusY + 40
+                let currentY = manualBrowsing ? min(maxY, max(minY, manualOffset)) : autoY
+
+                ZStack(alignment:.top) {
+                    VStack(spacing:spacing) {
+                        ForEach(Array(lyrics.enumerated()), id:\.offset) { idx, line in
+                            let isActive = idx == activeIndex
+                            let isHovered = hoveredLine == idx
+                            let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
+                            let opacity:Double = isActive ? 1.0 : (isHovered ? 0.85 : (dist == 1 ? 0.46 : (dist == 2 ? 0.28 : 0.16)))
+                            Button {
+                                manualBrowsing = false
+                                resumeTask?.cancel()
+                                if line.time > 0 { onSeek(line.time) }
+                            } label: {
+                                VStack(spacing:5) {
+                                    Text(line.text)
+                                        .font(.system(size:22, weight:isActive ? .semibold : .regular))
+                                        .tracking(0.3)
+                                        .lineSpacing(4)
+                                        .foregroundStyle(.white.opacity(opacity))
+                                        .multilineTextAlignment(.center)
+                                        .shadow(color:isActive ? .black.opacity(0.35) : .clear, radius:3, y:1)
+                                    if let trans = line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                                        Text(trans)
+                                            .font(.system(size:13.5, weight:.regular))
+                                            .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.80))
+                                            .multilineTextAlignment(.center)
+                                    }
+                                }
+                                .frame(maxWidth:.infinity, minHeight:heights[idx])
+                                .padding(.horizontal, 22)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .scaleEffect(isActive ? 1.05 : 0.96, anchor:.center)
+                            .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration:0.48), value:isActive)
+                            .onHover { hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine) }
+                        }
+                    }
+                    .offset(y:currentY)
+                    .animation(manualBrowsing ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration:0.62), value:activeIndex)
+                    .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration:0.52), value:manualBrowsing)
+                }
+                .frame(width:geo.size.width, height:geo.size.height, alignment:.top)
+                .clipped()
+                .background(
+                    ScrollWheelOverlay { dy in
+                        if !manualBrowsing {
+                            manualOffset = autoY
+                            manualBrowsing = true
+                        }
+                        manualOffset = min(maxY, max(minY, manualOffset + dy))
+                        resumeTask?.cancel()
+                        resumeTask = Task {
+                            try? await Task.sleep(for:.seconds(3.0))
+                            if !Task.isCancelled { manualBrowsing = false }
+                        }
+                    }
+                )
+                .mask(
+                    LinearGradient(
+                        stops:[
+                            .init(color:.clear,location:0),
+                            .init(color:.white,location:0.15),
+                            .init(color:.white,location:0.83),
+                            .init(color:.clear,location:1)
+                        ],
+                        startPoint:.top,endPoint:.bottom
+                    )
+                )
+                .onChange(of:trackKey) { _, _ in
+                    manualBrowsing = false; resumeTask?.cancel()
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 4. Main NowPlayingView
+
 struct NowPlayingView:View {
     @EnvironmentObject var lib:Library
     let track:Track
     @State private var moving=false
     @State private var pos=0.0
-    @State private var hoveredLine:Int?
-    @State private var lineMidY=[Int:CGFloat]()
-    @State private var manualOffset:CGFloat=0
-    @State private var manualBrowsing=false
-    @State private var resumeTask:Task<Void,Never>?
 
     private var hiResCover:URL? {
         guard var raw=track.cover?.replacingOccurrences(of:"http://",with:"https://"),!raw.isEmpty else{return nil}
@@ -201,17 +447,15 @@ struct NowPlayingView:View {
         return URL(string:raw)
     }
 
-    private func indexAt(_ t:Double) -> Int {
+    private var activeIndex:Int {
         guard !lib.lyrics.isEmpty else{return -1}
+        let t = lib.time + 0.25
         var idx = -1
         for (i,line) in lib.lyrics.enumerated() {
             if line.time <= t {idx=i} else {break}
         }
         return idx
     }
-
-    private var activeIndex:Int { indexAt(lib.time + 0.28) }
-    private var scrollIndex:Int { max(0, activeIndex) }
 
     var body:some View {
         VStack(spacing:0) {
@@ -221,64 +465,41 @@ struct NowPlayingView:View {
                 HStack(spacing: compact ? 28 : 52) {
                     leftColumn(size: compact ? 256 : 296)
                         .frame(width: compact ? 330 : 390)
-                    rightLyricsColumn
-                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    VStack(spacing:18) {
+                        VStack(spacing:7) {
+                            Text(track.title)
+                                .font(.system(size:26,weight:.semibold))
+                                .tracking(0.4)
+                                .foregroundStyle(.white)
+                                .shadow(color:.black.opacity(0.35),radius:4,y:1)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                            Text([track.artist,track.album ?? ""].filter{!$0.isEmpty}.joined(separator:" · "))
+                                .font(.system(size:13.5,weight:.regular))
+                                .tracking(0.2)
+                                .foregroundStyle(.white.opacity(0.68))
+                                .lineLimit(1)
+                        }
+                        .padding(.top,4)
+
+                        LyricsStageView(
+                            trackKey:track.key,
+                            lyrics:lib.lyrics,
+                            loading:lib.lyricsLoading,
+                            activeIndex:activeIndex,
+                            onSeek:{ lib.seek($0) }
+                        )
+                        .equatable()
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
                 .padding(.horizontal, compact ? 34 : 54)
                 .padding(.bottom, 32)
             }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background { backdrop.ignoresSafeArea() }
+        .background { NowPlayingBackdrop(coverURL:hiResCover).equatable().ignoresSafeArea() }
         .preferredColorScheme(.dark)
-    }
-
-    private var backdrop:some View {
-        ZStack {
-            Color(red:0.06,green:0.06,blue:0.07)
-            if let url=hiResCover {
-                AsyncImage(url:url){ phase in
-                    if let img=phase.image {
-                        ZStack {
-                            img.resizable().scaledToFill()
-                                .scaleEffect(1.18)
-                                .blur(radius:64)
-                                .saturation(1.38)
-                                .opacity(0.72)
-                            img.resizable().scaledToFill()
-                                .scaleEffect(1.06)
-                                .blur(radius:16)
-                                .opacity(0.38)
-                                .mask(
-                                    LinearGradient(
-                                        stops:[
-                                            .init(color:.white,location:0),
-                                            .init(color:.white.opacity(0.60),location:0.38),
-                                            .init(color:.clear,location:0.78)
-                                        ],
-                                        startPoint:.leading,endPoint:.trailing
-                                    )
-                                )
-                        }
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            LinearGradient(
-                stops:[
-                    .init(color:Color.black.opacity(0.26),location:0),
-                    .init(color:Color.black.opacity(0.56),location:0.45),
-                    .init(color:Color.black.opacity(0.76),location:1)
-                ],
-                startPoint:.leading,endPoint:.trailing
-            )
-            RadialGradient(
-                colors:[Color.clear,Color.black.opacity(0.46)],
-                center:.center,startRadius:220,endRadius:900
-            )
-        }
-        .clipped()
-        .drawingGroup()
     }
 
     private var topBar:some View {
@@ -331,7 +552,7 @@ struct NowPlayingView:View {
         let liked=lib.likes.contains{$0.key==track.key}
         return VStack(spacing:24) {
             Spacer(minLength:0)
-            TurntableView(coverURL:hiResCover?.absoluteString ?? track.cover, playing:lib.playing, size:size)
+            TurntableView(coverURL:hiResCover, playing:lib.playing, size:size).equatable()
 
             VStack(spacing:14) {
                 VStack(spacing:6) {
@@ -397,134 +618,6 @@ struct NowPlayingView:View {
             }
             .frame(maxWidth:size + 16)
             Spacer(minLength:0)
-        }
-    }
-
-    private var rightLyricsColumn:some View {
-        VStack(spacing:18) {
-            VStack(spacing:7) {
-                Text(track.title)
-                    .font(.system(size:26,weight:.semibold,design:.default))
-                    .tracking(0.4)
-                    .foregroundStyle(.white)
-                    .shadow(color:.black.opacity(0.35),radius:4,y:1)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                Text([track.artist,track.album ?? ""].filter{!$0.isEmpty}.joined(separator:" · "))
-                    .font(.system(size:13.5,weight:.regular))
-                    .tracking(0.2)
-                    .foregroundStyle(.white.opacity(0.68))
-                    .lineLimit(1)
-            }
-            .padding(.top,4)
-
-            if lib.lyricsLoading {
-                VStack(spacing:12) {
-                    ProgressView().controlSize(.regular)
-                    Text("正在获取歌词…").font(.system(size:14)).foregroundStyle(.white.opacity(0.55))
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-            }else if lib.lyrics.isEmpty {
-                VStack(spacing:10) {
-                    Image(systemName:"music.quarternote.3").font(.system(size:30)).foregroundStyle(.white.opacity(0.32))
-                    Text("暂无同步歌词，请静心欣赏").font(.system(size:15,weight:.medium)).foregroundStyle(.white.opacity(0.48))
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-            }else{
-                GeometryReader { geo in
-                    let focusY = geo.size.height * 0.44
-                    let targetMid = lineMidY[scrollIndex] ?? lineMidY[0] ?? 0
-                    let autoY = focusY - targetMid
-                    let totalMaxY = (lineMidY.values.max() ?? 0)
-                    let minY = focusY - totalMaxY - 40
-                    let maxY = focusY + 40
-                    let currentY = manualBrowsing ? min(maxY, max(minY, manualOffset)) : autoY
-
-                    ZStack(alignment:.top) {
-                        VStack(spacing:22) {
-                            ForEach(Array(lib.lyrics.enumerated()),id:\.offset) { idx, line in
-                                let isActive = idx == activeIndex
-                                let isHovered = hoveredLine == idx
-                                let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
-                                let opacity:Double = isActive ? 1.0 : (isHovered ? 0.86 : (dist == 1 ? 0.48 : (dist == 2 ? 0.30 : 0.18)))
-                                Button{
-                                    manualBrowsing=false
-                                    resumeTask?.cancel()
-                                    if line.time > 0 {lib.seek(line.time)}
-                                }label:{
-                                    VStack(spacing:6) {
-                                        Text(line.text)
-                                            .font(.system(size:22.5, weight:isActive ? .semibold : .regular))
-                                            .tracking(0.35)
-                                            .lineSpacing(4)
-                                            .foregroundStyle(.white.opacity(opacity))
-                                            .multilineTextAlignment(.center)
-                                            .shadow(color:isActive ? .black.opacity(0.35) : .clear, radius:3, y:1)
-                                        if let trans=line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                                            Text(trans)
-                                                .font(.system(size:13.5, weight:.regular))
-                                                .tracking(0.2)
-                                                .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.80))
-                                                .multilineTextAlignment(.center)
-                                        }
-                                    }
-                                    .frame(maxWidth:.infinity)
-                                    .padding(.vertical,4)
-                                    .padding(.horizontal,22)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .scaleEffect(isActive ? 1.05 : 0.96, anchor:.center)
-                                .animation(.easeInOut(duration:0.42), value:isActive)
-                                .animation(.easeOut(duration:0.16), value:isHovered)
-                                .onHover{hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine)}
-                                .background(
-                                    GeometryReader { rowGeo in
-                                        Color.clear.preference(key:LyricYKey.self, value:[idx: rowGeo.frame(in:.named("lyricsStack")).midY])
-                                    }
-                                )
-                            }
-                        }
-                        .coordinateSpace(name:"lyricsStack")
-                        .onPreferenceChange(LyricYKey.self) { vals in
-                            if !vals.isEmpty { lineMidY = vals }
-                        }
-                        .offset(y:currentY)
-                        .animation(manualBrowsing ? nil : .spring(response:0.58, dampingFraction:0.88), value:scrollIndex)
-                        .animation(.spring(response:0.55, dampingFraction:0.88), value:manualBrowsing)
-                    }
-                    .frame(width:geo.size.width, height:geo.size.height, alignment:.top)
-                    .clipped()
-                    .background(
-                        ScrollWheelOverlay { dy in
-                            if !manualBrowsing {
-                                manualOffset = autoY
-                                manualBrowsing = true
-                            }
-                            manualOffset = min(maxY, max(minY, manualOffset + dy))
-                            resumeTask?.cancel()
-                            resumeTask = Task {
-                                try? await Task.sleep(for:.seconds(3.2))
-                                if !Task.isCancelled { manualBrowsing = false }
-                            }
-                        }
-                    )
-                    .mask(
-                        LinearGradient(
-                            stops:[
-                                .init(color:.clear,location:0),
-                                .init(color:.white,location:0.15),
-                                .init(color:.white,location:0.83),
-                                .init(color:.clear,location:1)
-                            ],
-                            startPoint:.top,endPoint:.bottom
-                        )
-                    )
-                    .onChange(of:track.key) { _, _ in
-                        lineMidY=[:]; manualBrowsing=false; resumeTask?.cancel()
-                    }
-                }
-            }
         }
     }
 
