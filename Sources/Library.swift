@@ -394,7 +394,8 @@ func clock(_ sec:Double)->String {
         let switched:Bool
     }
     private static func normText(_ s:String)->String {
-        let folded=s.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:.current)
+        let simp=s.applyingTransform(StringTransform("Hant-Hans"),reverse:false) ?? s
+        let folded=simp.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:.current)
         return String(folded.unicodeScalars.filter{CharacterSet.alphanumerics.contains($0)})
     }
     private static func stripMeta(_ title:String)->String {
@@ -452,27 +453,39 @@ func clock(_ sec:Double)->String {
             guard !others.isEmpty else{throw primaryError}
             let baseTitle=Self.stripMeta(t.title)
             let keyword=(baseTitle.isEmpty ? t.title : baseTitle)+" "+t.artist
-            var scored=[(Int,Track)]()
-            await withTaskGroup(of:[Track].self){group in
+            var byService=[Service:[(Int,Track)]]()
+            await withTaskGroup(of:(Service,[Track]).self){group in
                 for s in others {
                     group.addTask{
-                        (try? await self.catalog.request(s,"search",keyword).tracks) ?? []
+                        let list=(try? await self.catalog.request(s,"search",keyword).tracks) ?? []
+                        return (s,list)
                     }
                 }
-                for await list in group {
-                    for cand in list.prefix(10) {
+                for await (s,list) in group {
+                    var picked=[(Int,Track)]()
+                    for cand in list.prefix(15) {
                         let sc=Self.matchScore(origin:t,candidate:cand)
-                        if sc>=55 {scored.append((sc,cand))}
+                        if sc>=45 {picked.append((sc,cand))}
                     }
+                    picked.sort{$0.0>$1.0}
+                    if !picked.isEmpty {byService[s]=Array(picked.prefix(2))}
                 }
             }
-            scored.sort{$0.0>$1.0}
-            for (_,cand) in scored.prefix(4) {
+            // Interleave top candidates across every logged-in platform so one platform's VIP-only results never starve another platform.
+            var ordered=[Track]()
+            let rankedServices=byService.keys.sorted{(byService[$0]?.first?.0 ?? 0) > (byService[$1]?.first?.0 ?? 0)}
+            for round in 0..<2 {
+                for s in rankedServices {
+                    if let list=byService[s], round<list.count {ordered.append(list[round].1)}
+                }
+            }
+            for cand in ordered {
                 if let r=try? await catalog.request(cand.source,"play",cand.id,quality:quality,track:cand),
                    let u=r.url.flatMap(URL.init),u.scheme=="https" {
                     let lvl=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
                     var merged=cand
                     if merged.cover == nil {merged.cover=t.cover}
+                    if merged.duration == nil {merged.duration=t.duration}
                     return ResolvedStream(track:merged,url:u,level:lvl,switched:true)
                 }
             }
