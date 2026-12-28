@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>CFBundleDisplayName</key><string>声屿</string>
+<key>CFBundleName</key><string>声屿</string>
+<key>CFBundleIdentifier</key><string>org.soundharbor.mac</string>
+<key>CFBundleExecutable</key><string>SoundHarbor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSAppleMusicUsageDescription</key><string>允许声屿通过 MusicKit 查找和播放订阅中的歌曲。</string>
+<key>HarborMusicKit</key><false/>
+<key>NSHumanReadableCopyright</key><string>声屿 · GPL v3 · 含 CoCo Music 模块及独立的听澜音源程序</string>
+</dict></plist>

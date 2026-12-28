@@ -1,0 +1,411 @@
+import SwiftUI
+import AVFoundation
+import MusicKit
+import Combine
+
+enum Page:Equatable {
+    case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),appleWeb
+    var title:String {
+        switch self {
+        case .home:return "发现音乐"
+        case .appleWeb:return "Apple Music 网页播放器"
+        case let .search(q):return "“\(q)” 的搜索结果"
+        case .likes:return "我喜欢的"
+        case .recent:return "最近播放"
+        case .queue:return "播放队列"
+        case .accounts:return "平台账号"
+        case .mine:return "我的歌单"
+        case .daily:return "每日推荐"
+        case let .list(l):return l.name
+        }
+    }
+    var op:String? {
+        switch self {case .home:return "home";case .search:return "search";case .daily:return "daily";case .mine:return "mine";case .list:return "playlist";default:return nil}
+    }
+    var arg:String {switch self{case .search(let q):return q;case .list(let l):return l.id;default:return ""}}
+    static func ==(a:Self,b:Self)->Bool{a.title==b.title && a.op==b.op && a.arg==b.arg && a.owner==b.owner}
+    var owner:Service? {if case .list(let m)=self{return m.source};return nil}
+}
+func blended<T>(_ groups:[[T]])->[T]{
+    var result=[T]()
+    for i in 0..<(groups.map(\.count).max() ?? 0){for group in groups where i<group.count {result.append(group[i])}}
+    return result
+}
+func unique<T>(_ values:[T],_ key:KeyPath<T,String>)->[T]{
+    var seen=Set<String>()
+    return values.filter{seen.insert($0[keyPath:key]).inserted}
+}
+func clock(_ sec:Double)->String {
+    guard sec.isFinite,sec>=0,sec<864000 else{return "–:––"}
+    let t=Int(sec)
+    return String(format:"%d:%02d",t/60,t%60)
+}
+@MainActor final class Library:ObservableObject {
+    let catalog=Catalog()
+    let appleWeb=AppleWeb()
+    @Published var showSettings=false
+    func openApple(_ url:URL?=nil){
+        if playing || preparing{toggle()}
+        appleWeb.open(url)
+        if page != .appleWeb{go(.appleWeb)}
+    }
+    @Published var huaweiEnabled=false
+    @Published var huaweiBusy=false
+    @Published var huaweiIssue=""
+    @Published var featuredArtist="陈奕迅"
+    let artists=["陈奕迅","孙燕姿","周杰伦","邓紫棋","林俊杰","王菲","陶喆","五月天","毛不易","张学友"]
+    var sources:[Service]{huaweiEnabled ? [.huawei]+Service.active : Service.active}
+    var needsPlugin:Bool{filter == .huawei && !huaweiEnabled}
+    var huaweiHome:Bool{page == .home && filter == .huawei}
+    func enableHuawei(restore:Bool=false) async{
+        guard !huaweiBusy else{return}
+        huaweiBusy=true;huaweiIssue=""
+        defer{huaweiBusy=false}
+        do{
+            accounts[.huawei]=try await catalog.huawei.start()
+            huaweiEnabled=true
+            if !catalog.check{prefs.set(true,forKey:"huawei-v1")}
+            cached.removeAll()
+            if !restore && !huaweiHome{go(.home,.huawei)}
+            else if page.op != nil && (filter==nil || filter == .huawei){refresh(force:true)}
+        }catch{
+            huaweiIssue=error.localizedDescription
+            if restore {
+                notify("华为音乐启动失败，点左侧华为音乐重试")
+                if page.op != nil{refresh(force:true)}
+            }
+        }
+    }
+    func disableHuawei(){
+        if current?.source == .huawei{stop();current=nil}
+        huaweiEnabled=false;accounts[.huawei]=nil;pendingPlay=nil
+        if !catalog.check{prefs.set(false,forKey:"huawei-v1")}
+        cached.removeAll()
+        do{try catalog.huawei.forget();huaweiIssue=""}catch{huaweiIssue=error.localizedDescription;notify(huaweiIssue)}
+        go(.accounts)
+    }
+    func authorizeHuawei(){
+        guard huaweiEnabled,!huaweiBusy else{return}
+        huaweiBusy=true;huaweiIssue=""
+        Task{
+            defer{huaweiBusy=false}
+            do{
+                let profile=try await catalog.huawei.login()
+                signedIn(.huawei,profile)
+            }catch{
+                pendingPlay=nil
+                notify(error.localizedDescription)
+            }
+        }
+    }
+    func chooseArtist(_ artist:String){
+        featuredArtist=artist
+        cached.removeAll();refresh(force:true)
+    }
+    @Published var page:Page = .home
+    @Published var previous=[(Page,Service?)]()
+    @Published var filter:Service?
+    @Published var query=""
+    @Published var accounts=[Service:Profile]()
+    @Published var signIn:Service?
+    @Published var prompt=""
+    @Published var results=[Service:Reply]()
+    @Published var errors=[Service:String]()
+    @Published var loaders=Set<Service>()
+    @Published var likes=[Track]()
+    @Published var recent=[Track]()
+    @Published var queue=[Track]()
+    @Published var current:Track?
+    @Published var playing=false
+    @Published var preparing=false
+    @Published var time=0.0
+    @Published var duration=0.0
+    @Published var quality="exhigh"
+    @Published var volume=0.78 {didSet{player.volume=Float(volume);prefs.set(volume,forKey:"volume")}}
+    @Published var repeatOne=false
+    @Published var shuffle=false
+    @Published var level=""
+    private var generation=0,playID=0
+    private var toastID=0
+    private let player=AVPlayer()
+    private var endToken:NSObjectProtocol?
+    private var tick:AnyCancellable?
+    private var started=false
+    private var cached=[String:([Service:Reply],Date)]()
+    private var offsets=[Service:Int]()
+    private let prefs:UserDefaults
+    private var pendingPlay:(Track,[Track])?
+    private var apple:ApplicationMusicPlayer {ApplicationMusicPlayer.shared}
+    var order:[Service] {if let s=page.owner ?? filter{return [s]};return sources}
+    var tracks:[Track] {
+        let list:[Track]
+        switch page {
+        case .likes:list=likes
+        case .recent:list=recent
+        case .queue:list=queue
+        default:return unique(blended(order.map{results[$0]?.tracks ?? []}),\.key)
+        }
+        return list.filter{filter==nil || $0.source==filter}
+    }
+    var mixes:[Mix] {unique(blended(order.map{results[$0]?.playlists ?? []}),\.key)}
+    var more:Bool {order.contains{results[$0]?.more==true}}
+    var isApple:Bool {current?.source == .apple}
+    var connected:[Service]{sources.filter{accounts[$0] != nil}}
+    var cacheKey:String {page.title+"~"+(page.owner?.rawValue ?? "")+"~"+(filter?.rawValue ?? "*")}
+    var usableTracks:[Track]{tracks.filter{accounts[$0.source] != nil}}
+    init(){
+        prefs=catalog.check ? UserDefaults(suiteName:"org.soundharbor.smoke")! : .standard
+        if !catalog.check {
+            likes=restore("likes");recent=restore("recent")
+            quality=prefs.string(forKey:"quality") ?? "exhigh"
+            volume=(prefs.object(forKey:"volume") as? Double) ?? 0.78
+        }
+        player.volume=Float(volume)
+        catalog.huawei.qa=catalog.check
+        catalog.huawei.disconnected={ [weak self] in
+            guard let self else{return}
+            self.accounts[.huawei]=nil;self.huaweiEnabled=false
+            if self.current?.source == .huawei{self.stop();self.current=nil}
+            self.cached.removeAll()
+            self.notify("华为音乐插件已退出，请重新启用")
+        }
+        catalog.notice={ [weak self] in self?.notify($0)}
+        tick=Timer.publish(every:0.5,on:.main,in:.common).autoconnect().sink{[weak self] _ in self?.update()}
+    }
+    func start(){
+        featuredArtist=artists[(Calendar.current.ordinality(of:.day,in:.year,for:Date()) ?? 0)%artists.count]
+        // A previous explicit opt-out wins. A fresh install works immediately.
+        let launchSource = catalog.check || (prefs.object(forKey:"huawei-v1") as? Bool ?? true)
+        if launchSource{Task{await enableHuawei(restore:true)}}
+        if AppleCatalog.authorized{accounts[.apple]=Profile(nickname:"系统账号")}
+        for s in Service.active where s.qr {
+            Task{
+                do{
+                    let r=try await catalog.request(s,"profile")
+                    if let p=r.profile{
+                        accounts[s]=p
+                        if page == .mine || page == .daily{refresh(force:true)}
+                    }
+                    if r.expired==true{notify(s.name+" 登录已过期，请再次扫码")}
+                }catch{notify(error.localizedDescription)}
+            }
+        }
+        if !launchSource {refresh()}
+    }
+    private func restore(_ key:String)->[Track]{
+        guard let d=prefs.data(forKey:key) else{return []}
+        return (try? JSONDecoder().decode([Track].self,from:d)) ?? []
+    }
+    func save(_ items:[Track],_ key:String){if !catalog.check{prefs.set(try? JSONEncoder().encode(items),forKey:key)}}
+    func toggleLike(_ t:Track) {
+        if likes.contains(where:{$0.key==t.key}){likes.removeAll{$0.key==t.key}}
+        else{likes.insert(t,at:0)}
+        save(likes,"likes")
+    }
+    func notify(_ message:String){
+        prompt=message;toastID+=1
+        let id=toastID
+        Task{try? await Task.sleep(for:.seconds(5));if id==toastID{prompt=""}}
+    }
+    func go(_ p:Page,_ s:Service?=nil,remember:Bool=true){
+        guard p != page || s != filter else{refresh(force:true);return}
+        if remember{previous=Array((previous+[(page,filter)]).suffix(24))}
+        if p == .appleWeb{
+            if playing || preparing{toggle()}
+            appleWeb.open()
+        }
+        page=p;filter=s
+        if case .search(let q)=p{query=q}else{query=""}
+        refresh()
+    }
+    func back(){if let (p,s)=previous.popLast(){go(p,s,remember:false)}}
+    func search(){
+        let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !q.isEmpty else{go(.home);return}
+        go(.search(q),page == .home || page.op=="search" ? filter : nil)
+    }
+    func refresh(force:Bool=false,append:Bool=false){
+        generation+=1
+        let g=generation,key=cacheKey
+        if !append {loaders=[];errors=[:];results=[:];offsets=[:]}
+        guard let op=page.op,!needsPlugin else{return}
+        if !force,!append,let (data,date)=cached[key],Date().timeIntervalSince(date)<300{
+            results=data;return
+        }
+        let argument=page.arg
+        var targets=order
+        if op=="mine" || op=="daily"{targets=targets.filter{($0.qr || ($0 == .huawei && op=="mine")) && accounts[$0] != nil}}
+        if append {targets=targets.filter{results[$0]?.more==true}}
+        loaders=Set(targets)
+        for s in targets {
+            let arg=s == .huawei && op=="home" ? featuredArtist : argument
+            let cursor=append ? (results[s]?.cursor ?? "") : ""
+            let offset=append ? (offsets[s] ?? 0)+(op=="playlist" ? 50:30) : 0
+            Task{
+                do{
+                    var r:Reply
+                    do {
+                        r=try await catalog.request(s,op,arg,offset:offset,cursor:cursor)
+                    }catch {
+                        guard op=="home" || op=="search" else{throw error}
+                        try await Task.sleep(for:.milliseconds(900))
+                        guard g==generation else{return}
+                        r=try await catalog.request(s,op,arg,offset:offset,cursor:cursor)
+                    }
+                    guard g==generation else{return}
+                    if append {
+                        let old=results[s]?.tracks ?? []
+                        r.tracks=unique(old+(r.tracks ?? []),\.key)
+                        if old.count==r.tracks?.count {r.more=false}
+                    }
+                    results[s]=r;offsets[s]=offset;errors[s]=nil
+                }catch{if g==generation{errors[s]=error.localizedDescription}}
+                if g==generation {
+                    loaders.remove(s)
+                    if loaders.isEmpty && errors.isEmpty && !append && op=="home" {cached[key]=(results,Date())}
+                }
+            }
+        }
+    }
+    func login(_ s:Service){
+        if s == .huawei{
+            if !huaweiEnabled{pendingPlay=nil;go(.home,.huawei);return}
+            authorizeHuawei();return
+        }
+        if s.qr {signIn=s;return}
+        if s == .apple {
+            if !AppleCatalog.enabled{openApple();return}
+            Task{do{try await AppleCatalog.login();accounts[s]=Profile(nickname:"系统账号");cached.removeAll();refresh(force:true)}
+                 catch{notify(error.localizedDescription)}}
+        }
+    }
+    func signedIn(_ s:Service,_ p:Profile) {
+        accounts[s]=p;signIn=nil;cached.removeAll()
+        notify(s.name+" · 登录成功")
+        refresh(force:true)
+        if let (t,list)=pendingPlay,t.source==s {pendingPlay=nil;play(t,list)}
+    }
+    func dismissLogin(){pendingPlay=nil;signIn=nil}
+    func disconnect(_ s:Service){
+        if s == .huawei{
+            guard !huaweiBusy else{return}
+            huaweiBusy=true
+            if current?.source == .huawei{stop();current=nil}
+        }
+        Task{
+            defer{if s == .huawei{huaweiBusy=false}}
+            do{
+                _=try await catalog.request(s,"logout")
+                if current?.source==s{stop();current=nil}
+                accounts[s]=nil;cached.removeAll();refresh(force:true)
+            }catch{notify(error.localizedDescription)}
+        }
+    }
+    func add(_ t:Track) {
+        guard t.source != .apple || AppleCatalog.authorized else{notify("此曲目暂时仅供查找");return}
+        if !queue.contains(where:{$0.key==t.key}){queue.append(t);notify("已加入播放队列")}else{notify("已在播放队列中")}
+    }
+    func playAll(){
+        guard let t=usableTracks.first ?? tracks.first(where:{$0.source != .apple || AppleCatalog.enabled}) else{return}
+        play(t,tracks)
+    }
+    func play(_ t:Track,_ list:[Track]){
+        if t.source == .apple && !AppleCatalog.enabled{
+            openApple(AppleWeb.target(t));return
+        }
+        guard accounts[t.source] != nil else{
+            if t.source == .huawei && huaweiBusy {return}
+            if t.source != .apple {pendingPlay=(t,list);login(t.source)}else{login(t.source)}
+            return
+        }
+        appleWeb.pause()
+        stop()
+        let id=playID
+        current=t;queue=unique(list.filter{accounts[$0.source] != nil},\.key)
+        if !queue.contains(where:{$0.key==t.key}){queue.insert(t,at:0)}
+        preparing=true;time=0;duration=t.duration ?? 0;level=""
+        Task{
+            do{
+                if t.source == .apple{
+                    let song=try await AppleCatalog.prepare(t.id)
+                    guard playID==id else{return}
+                    apple.queue=[song]
+                    try await apple.play()
+                    guard playID==id else{return}
+                    level="MusicKit"
+                }else{
+                    let r=try await catalog.request(t.source,"play",t.id,quality:quality,track:t)
+                    guard playID==id else{return}
+                    guard let u=r.url.flatMap(URL.init),u.scheme=="https" else{throw Problem("平台未返回播放地址")}
+                    level=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
+                    beginAudio(u,id)
+                }
+                playing=true;preparing=false
+            }catch{
+                guard playID==id else{return}
+                preparing=false;playing=false;notify(error.localizedDescription)
+                if error.localizedDescription.contains("登录"){accounts[t.source]=nil}
+            }
+        }
+    }
+    func beginAudio(_ u:URL,_ id:Int){
+        let item=AVPlayerItem(url:u)
+        player.replaceCurrentItem(with:item)
+        endToken=NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main){[weak self] _ in
+            Task{@MainActor in if let self,self.playID==id{self.finished()}}
+        }
+        player.play()
+    }
+    #if QA
+    func checkAudio(_ u:URL) {
+        stop()
+        current=Track(id:"silent",source:.netease,title:"静音测试",artist:"QA")
+        beginAudio(u,playID)
+        playing=true
+    }
+    #endif
+    func stop(){
+        playID+=1;preparing=false;playing=false;started=false
+        if isApple && AppleCatalog.authorized {apple.stop()}
+        if let token=endToken{NotificationCenter.default.removeObserver(token);endToken=nil}
+        player.pause();player.replaceCurrentItem(with:nil)
+    }
+    func toggle(){
+        if !playing{appleWeb.pause()}
+        guard let t=current else{playAll();return}
+        if preparing{stop();return}
+        if isApple {
+            if playing{apple.pause();playing=false}
+            else if started {Task{do{try await apple.play();playing=true}catch{notify(error.localizedDescription)}}}
+            else{play(t,queue)}
+        } else if let item=player.currentItem,item.status != .failed {
+            if playing{player.pause()}else{player.play()};playing.toggle()
+        }else{play(t,queue)}
+    }
+    func seek(_ t:Double){
+        if isApple && AppleCatalog.authorized{apple.playbackTime=t}
+        else{player.seek(to:CMTime(seconds:t,preferredTimescale:600))}
+        time=t
+    }
+    func skip(_ step:Int){
+        guard !queue.isEmpty else{return}
+        let i=queue.firstIndex{$0.key==current?.key} ?? (step>0 ? -1:0)
+        var j=(i+step+queue.count)%queue.count
+        if shuffle,queue.count>1,step>0 {j=(i+Int.random(in:1..<queue.count))%queue.count}
+        play(queue[j],queue)
+    }
+    private func finished(){if repeatOne,let t=current{play(t,queue)}else{skip(1)}}
+    private func update(){
+        guard playing,let t=current else{return}
+        if !isApple && player.currentItem?.status == .failed{stop();notify("播放失败，请重试、切换音质或检查平台权益");return}
+        let pos=isApple ? apple.playbackTime : player.currentTime().seconds
+        if !isApple,let d=player.currentItem?.duration.seconds,d.isFinite,d>0{duration=d}
+        if pos.isFinite{time=pos}
+        if !started && pos>0 {
+            started=true
+            recent=Array(([t]+recent.filter{$0.key != t.key}).prefix(150))
+            save(recent,"recent")
+        }
+        if isApple && started && apple.state.playbackStatus == .stopped{finished()}
+    }
+}

@@ -1,0 +1,586 @@
+import SwiftUI
+
+struct Side:View{
+    @EnvironmentObject var lib:Library
+    @State private var hoveredNav:String?
+    func item(_ text:String,_ symbol:String,_ p:Page)->some View{
+        let active=lib.page==p && lib.filter==nil
+        let isHovered=hoveredNav==text
+        return Button{lib.go(p)}label:{
+            HStack(spacing:10){
+                Image(systemName:symbol)
+                    .symbolVariant(active ? .fill : .none)
+                    .font(.system(size:14,weight:active ? .semibold:.medium))
+                    .frame(width:20)
+                    .foregroundStyle(active ? accentInk : primaryInk.opacity(0.74))
+                Text(text)
+                    .font(.system(size:13.5,weight:active ? .semibold:.medium))
+                    .foregroundStyle(active ? primaryInk : primaryInk.opacity(0.84))
+                Spacer()
+                if p == .likes && !lib.likes.isEmpty{
+                    Text("\(lib.likes.count)")
+                        .font(.system(size:11,weight:.medium).monospacedDigit())
+                        .foregroundStyle(active ? accentInk : secondaryInk)
+                        .padding(.horizontal,6).padding(.vertical,2)
+                        .background(active ? accentInk.opacity(0.12) : Color.primary.opacity(0.05),in:Capsule())
+                }
+            }
+            .padding(.horizontal,11).frame(height:34)
+            .background(active ? cardBG : (isHovered ? Color.primary.opacity(0.045):.clear),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).stroke(active ? subtleBorder:Color.clear,lineWidth:0.8))
+            .shadow(color:active ? .black.opacity(0.04):.clear,radius:3,y:1)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .onHover{hoveredNav=$0 ? text : (hoveredNav==text ? nil:hoveredNav)}
+            .animation(.easeOut(duration:0.12),value:active)
+    }
+    func caption(_ text:String)->some View{
+        Text(text)
+            .foregroundStyle(secondaryInk)
+            .font(.system(size:11,weight:.semibold))
+            .tracking(0.5)
+            .padding(.leading,12).padding(.top,18).padding(.bottom,5)
+    }
+    var body:some View{
+        VStack(alignment:.leading,spacing:3){
+            HStack(spacing:10){
+                Vinyl(size:32)
+                VStack(alignment:.leading,spacing:1){
+                    Text("声屿").font(.system(size:18,weight:.bold)).foregroundStyle(primaryInk)
+                    Text("SoundHarbor").font(.system(size:10,weight:.medium)).foregroundStyle(secondaryInk)
+                }
+            }.padding(.leading,10).padding(.top,32).padding(.bottom,18)
+            item("发现音乐","sparkles",.home)
+            item("每日推荐","calendar",.daily)
+            caption("我的音乐")
+            item("我喜欢的","heart",.likes)
+            item("最近播放","clock",.recent)
+            item("我的歌单","rectangle.stack",.mine)
+            item("播放队列","list.bullet",.queue)
+            caption("音乐平台")
+            ForEach(Service.allCases){s in
+                let active=(lib.filter==s && lib.page == .home) || (s == .apple && lib.page == .appleWeb)
+                let key="svc_"+s.rawValue
+                let isHovered=hoveredNav==key
+                Button{if s == .apple && !AppleCatalog.enabled{lib.openApple()}else{lib.go(.home,s)}}label:{
+                    HStack(spacing:10){
+                        ZStack{
+                            RoundedRectangle(cornerRadius:6,style:.continuous)
+                                .fill(active ? s.tint : s.tint.opacity(0.14))
+                                .frame(width:22,height:22)
+                            Image(systemName:s.symbol)
+                                .font(.system(size:11,weight:.semibold))
+                                .foregroundStyle(active ? Color.white : s.tint)
+                        }
+                        Text(s.short)
+                            .font(.system(size:13,weight:active ? .semibold:.medium))
+                            .foregroundStyle(active ? primaryInk : primaryInk.opacity(0.84))
+                            .lineLimit(1).minimumScaleFactor(0.88).layoutPriority(1)
+                        Spacer()
+                        if lib.accounts[s] != nil {
+                            Circle().fill(Color.green).frame(width:7,height:7)
+                                .overlay(Circle().stroke(Color.green.opacity(0.3),lineWidth:3))
+                        }else if s == .apple && !AppleCatalog.enabled{
+                            Text("网页").font(.system(size:10,weight:.medium)).foregroundStyle(secondaryInk)
+                                .padding(.horizontal,5).padding(.vertical,2)
+                                .background(Color.primary.opacity(0.05),in:Capsule())
+                        }
+                    }
+                    .padding(.horizontal,9).frame(height:36)
+                    .background(active ? cardBG : (isHovered ? Color.primary.opacity(0.045):.clear),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).stroke(active ? subtleBorder:Color.clear,lineWidth:0.8))
+                    .shadow(color:active ? .black.opacity(0.04):.clear,radius:3,y:1)
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .onHover{hoveredNav=$0 ? key : (hoveredNav==key ? nil:hoveredNav)}
+                    .animation(.easeOut(duration:0.12),value:active)
+            }
+            Spacer(minLength:12)
+            Rectangle().fill(hairline).frame(height:1).padding(.vertical,8)
+            HStack(spacing:6){
+                item("平台账号","person.crop.circle",.accounts)
+                IconButton("gearshape","设置"){lib.showSettings=true}
+            }
+        }.padding(.horizontal,12).padding(.bottom,14).frame(width:214)
+            .background(sidebarBG)
+    }
+}
+
+struct Header:View {
+    @EnvironmentObject var lib:Library
+    @FocusState var typing:Bool
+    var body:some View{
+        HStack(spacing:12){
+            IconButton("chevron.left","后退"){lib.back()}.disabled(lib.previous.isEmpty).keyboardShortcut("[",modifiers:.command)
+            HStack(spacing:8){
+                Image(systemName:"magnifyingglass").font(.system(size:13,weight:.medium)).foregroundStyle(typing ? accentInk:secondaryInk)
+                TextField((lib.page == .home || lib.page.op=="search") ? (lib.filter.map{"搜索"+$0.name+"…"} ?? "搜索歌曲、歌手或专辑…"):"搜索歌曲、歌手或专辑…",text:$lib.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size:13.5))
+                    .focused($typing)
+                    .onSubmit{lib.search();typing=false}
+                if !lib.query.isEmpty{
+                    IconButton("xmark.circle.fill","清空",size:13){lib.query="";typing=true}
+                }else{
+                    Text("⌘F")
+                        .font(.system(size:10.5,weight:.medium).monospaced())
+                        .foregroundStyle(secondaryInk)
+                        .padding(.horizontal,6).padding(.vertical,2)
+                        .background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:5,style:.continuous))
+                }
+            }
+            .padding(.horizontal,13).frame(maxWidth:390).frame(height:36)
+            .background(cardBG,in:Capsule())
+            .overlay(Capsule().stroke(typing ? accentInk.opacity(0.55):hairline,lineWidth:typing ? 1.2:1))
+            .shadow(color:.black.opacity(typing ? 0.06:0.025),radius:typing ? 6:3,y:1)
+            .animation(.easeOut(duration:0.15),value:typing)
+            Button(""){typing=true}.keyboardShortcut("f",modifiers:.command).frame(width:0,height:0).opacity(0)
+            Spacer()
+            if !lib.loaders.isEmpty{ProgressView().controlSize(.small).padding(.trailing,2)}
+            if lib.page.op != nil {
+                IconButton("arrow.clockwise","刷新"){lib.refresh(force:true)}.keyboardShortcut("r",modifiers:.command)
+            }
+            if lib.page != .accounts{
+                Button{lib.go(.accounts)}label:{
+                    HStack(spacing:7){
+                        if !lib.connected.isEmpty{
+                            Circle().fill(Color.green).frame(width:7,height:7)
+                            Text("已连 \(lib.connected.count) 平台").font(.system(size:12.5,weight:.medium))
+                        }else{
+                            Image(systemName:"person.crop.circle").font(.system(size:15))
+                            Text("登录账号").font(.system(size:12.5,weight:.medium))
+                        }
+                    }
+                    .foregroundStyle(primaryInk)
+                    .padding(.horizontal,12).frame(height:32)
+                    .background(cardBG,in:Capsule())
+                    .overlay(Capsule().stroke(hairline,lineWidth:1))
+                    .shadow(color:.black.opacity(0.03),radius:2,y:1)
+                    .contentShape(Capsule())
+                }.buttonStyle(.plain)
+            }else{
+                IconButton("gearshape","设置"){lib.showSettings=true}
+            }
+        }.padding(.horizontal,28).padding(.top,6).frame(height:62)
+    }
+}
+
+struct PageHeading:View{
+    @EnvironmentObject var lib:Library
+    var body:some View{
+        HStack(alignment:.lastTextBaseline,spacing:14){
+            VStack(alignment:.leading,spacing:4){
+                if lib.filter==nil{
+                    Text(Date.now.formatted(.dateTime.locale(Locale(identifier:"zh_CN")).month().day().weekday()))
+                        .foregroundStyle(accentInk)
+                        .font(.system(size:12,weight:.semibold))
+                }
+                Text(lib.filter?.name ?? "发现音乐")
+                    .font(.system(size:28,weight:.bold))
+                    .foregroundStyle(primaryInk)
+            }
+            Spacer()
+            if lib.filter == .apple && !AppleCatalog.enabled {
+                Button{lib.openApple()}label:{Label("打开官方播放器",systemImage:"globe")}.buttonStyle(ActionStyle(strong:true))
+            }else if let s=lib.filter,lib.accounts[s]==nil{
+                Button{lib.login(s)}label:{Label("扫码登录",systemImage:"qrcode")}.buttonStyle(ActionStyle(strong:true))
+            }
+        }
+    }
+}
+
+struct SongRow:View{
+    @EnvironmentObject var lib:Library
+    let t:Track
+    @State private var hover=false
+    var active:Bool{t.key==lib.current?.key}
+    var browse:Bool{t.source == .apple && !AppleCatalog.enabled}
+    var helpText:String {browse ? "在声屿中用 Apple 官方网页查找 · "+(t.region ?? "曲库"):"播放 "+t.title+" · "+t.source.name}
+    var trackButton:some View {
+        Button{lib.play(t,lib.tracks)}label:{
+            HStack(spacing:13){
+                Cover(url:t.cover,radius:8).frame(width:44,height:44)
+                    .shadow(color:.black.opacity(0.08),radius:3,y:1)
+                    .overlay{
+                        if active || hover{
+                            RoundedRectangle(cornerRadius:8,style:.continuous).fill(.black.opacity(0.45))
+                            Image(systemName:active && lib.playing ? "waveform" : (browse ? "globe":"play.fill"))
+                                .font(.system(size:14,weight:.semibold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                VStack(alignment:.leading,spacing:3){
+                    HStack(spacing:6){
+                        Text(t.title)
+                            .font(.system(size:14,weight:active ? .semibold:.medium))
+                            .foregroundStyle(active ? accentInk:primaryInk)
+                            .lineLimit(1)
+                        if t.vip==true{
+                            Text("VIP")
+                                .font(.system(size:9,weight:.bold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal,5).padding(.vertical,1.5)
+                                .background(Color.orange.opacity(0.14),in:Capsule())
+                                .fixedSize()
+                        }
+                    }
+                    Text(t.artist).font(.system(size:12)).foregroundStyle(secondaryInk).lineLimit(1)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                Text(t.album ?? "")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .foregroundStyle(secondaryInk)
+                    .lineLimit(1)
+                    .font(.system(size:12))
+                SourcePill(s:t.source).frame(width:96,alignment:.leading)
+                Text(t.duration.map{clock($0)} ?? "—")
+                    .font(.system(size:12).monospacedDigit())
+                    .foregroundStyle(secondaryInk)
+                    .frame(width:44,alignment:.trailing)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help(helpText)
+    }
+    var body:some View{
+        let liked=lib.likes.contains{$0.key==t.key}
+        HStack(spacing:8){
+            trackButton
+            HStack(spacing:2){
+                IconButton(liked ? "heart.fill":"heart",liked ? "取消喜欢":"喜欢",liked,size:13.5){lib.toggleLike(t)}
+                    .opacity(liked || hover || active ? 1 : 0.35)
+                if !browse{
+                    IconButton("text.badge.plus","加入队列",size:13.5){lib.add(t)}
+                        .opacity(hover || active ? 1 : 0.35)
+                }else{
+                    IconButton("globe","用 Apple 官方网页查找",size:13.5){lib.openApple(AppleWeb.target(t))}
+                        .opacity(hover || active ? 1 : 0.45)
+                }
+            }
+        }
+        .padding(.horizontal,12).frame(height:60)
+        .background(
+            active ? accentSoft.opacity(0.75) : (hover ? cardBG : Color.clear),
+            in:RoundedRectangle(cornerRadius:11,style:.continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius:11,style:.continuous)
+                .stroke(active ? accentInk.opacity(0.22) : (hover ? subtleBorder : Color.clear),lineWidth:0.8)
+        )
+        .shadow(color:hover && !active ? .black.opacity(0.035):.clear,radius:4,y:1)
+        .onHover{hover=$0}
+        .animation(.easeOut(duration:0.12),value:hover)
+        .contextMenu{
+            if browse{Button("打开 Apple 官方播放器"){lib.openApple(AppleWeb.target(t))}}
+            Button("搜索其他版本"){lib.go(.search(t.title+" "+t.artist))}
+            Button("搜索 "+t.artist){lib.go(.search(t.artist))}
+            Button(liked ? "取消喜欢":"加入喜欢"){lib.toggleLike(t)}
+            if !browse{Button("加入播放队列"){lib.add(t)}}
+            if lib.page == .queue{Button("从队列移除"){lib.queue.removeAll{$0.key==t.key}}}
+        }
+    }
+}
+
+struct MixCard:View{
+    let mix:Mix
+    @EnvironmentObject var lib:Library
+    @State private var hover=false
+    var body:some View{
+        Button{lib.go(.list(mix))}label:{
+            VStack(alignment:.leading,spacing:10){
+                ZStack(alignment:.bottomTrailing){
+                    Cover(url:mix.cover,radius:12)
+                        .shadow(color:.black.opacity(hover ? 0.18:0.10),radius:hover ? 12:6,y:hover ? 6:3)
+                        .scaleEffect(hover ? 1.02:1)
+                    if hover{
+                        Circle()
+                            .fill(accentInk)
+                            .frame(width:34,height:34)
+                            .overlay{Image(systemName:"play.fill").font(.system(size:13,weight:.bold)).foregroundStyle(.white).offset(x:1)}
+                            .shadow(color:accentInk.opacity(0.45),radius:6,y:3)
+                            .padding(10)
+                            .transition(.scale(scale:0.8).combined(with:.opacity))
+                    }
+                }
+                VStack(alignment:.leading,spacing:4){
+                    Text(mix.name)
+                        .font(.system(size:13.5,weight:.semibold))
+                        .foregroundStyle(primaryInk)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(minHeight:18,alignment:.topLeading)
+                    HStack(spacing:5){
+                        Circle().fill(mix.source.tint).frame(width:6,height:6)
+                        Text(mix.source.short).font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                    }
+                }
+            }
+            .padding(8)
+            .background(hover ? cardBG : Color.clear,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).stroke(hover ? subtleBorder:Color.clear,lineWidth:0.8))
+        }.buttonStyle(.plain)
+            .onHover{hover=$0}
+            .animation(.easeOut(duration:0.16),value:hover)
+            .help(mix.name)
+    }
+}
+
+struct Feed:View {
+    @EnvironmentObject var lib:Library
+    @State private var mixStart=0
+    var home:Bool{lib.page == .home}
+    var locked:Bool{
+        (lib.page == .daily && !lib.connected.contains(where:{$0.qr})) ||
+        (lib.page == .mine && !lib.connected.contains(where:{$0.qr || $0 == .huawei}))
+    }
+    var body:some View {
+        let tracks=lib.tracks,mixes=lib.mixes
+        LazyVStack(alignment:.leading,spacing:0){
+            if lib.huaweiHome{HuaweiHub().padding(.bottom,22)}
+            else if home{PageHeading().padding(.bottom,22)}
+            else if lib.page != .accounts{
+                Text(lib.page.title).font(.system(size:26,weight:.bold)).foregroundStyle(primaryInk).lineLimit(2).padding(.bottom,16)
+            }
+            if lib.needsPlugin{if !lib.huaweiHome{HuaweiHub()}}
+            else if lib.page == .accounts{AccountPage()}
+            else{
+                if lib.page.op=="search" || lib.page == .likes || lib.page == .recent || lib.page == .daily || lib.page == .mine {
+                    filters.padding(.bottom,18)
+                }
+                if !lib.errors.isEmpty{
+                    VStack(spacing:8){
+                        ForEach(lib.sources){s in
+                            if let err=lib.errors[s]{
+                                HStack(spacing:10){
+                                    Image(systemName:"exclamationmark.triangle.fill").font(.system(size:13)).foregroundStyle(.orange)
+                                    Text(s.name+" · "+err).font(.system(size:12.5)).foregroundStyle(primaryInk.opacity(0.85))
+                                    Spacer()
+                                    Button("重试"){lib.refresh(force:true)}.buttonStyle(ActionStyle())
+                                }
+                                .padding(.horizontal,14).padding(.vertical,10)
+                                .background(cardBG,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).stroke(Color.orange.opacity(0.25),lineWidth:1))
+                            }
+                        }
+                    }.padding(.bottom,18)
+                }
+                if !mixes.isEmpty{
+                    if home{
+                        HStack{
+                            Text("推荐歌单").font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                            Spacer()
+                            Button{mixStart=(mixStart+5)%mixes.count}label:{
+                                Label("换一批",systemImage:"arrow.triangle.2.circlepath")
+                                    .font(.system(size:12.5,weight:.medium))
+                                    .foregroundStyle(secondaryInk)
+                            }.buttonStyle(.plain)
+                        }.padding(.bottom,12)
+                    }
+                    let shown=home ? (0..<min(5,mixes.count)).map{mixes[($0+mixStart)%mixes.count]} : mixes
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:156,maximum:210),spacing:14,alignment:.top)],alignment:.leading,spacing:16){
+                        ForEach(shown,id:\.key){m in MixCard(mix:m)}
+                    }.padding(.bottom,26)
+                }
+                if !tracks.isEmpty{
+                    HStack(spacing:10){
+                        Text(lib.huaweiHome ? "热门歌曲" : (home ? (lib.filter == .apple ? "中国区榜单":"单曲推荐"):"歌曲列表"))
+                            .font(.system(size:19,weight:.bold)).foregroundStyle(primaryInk)
+                        if !home{
+                            Text("\(tracks.count) 首")
+                                .font(.system(size:12,weight:.medium))
+                                .foregroundStyle(secondaryInk)
+                                .padding(.horizontal,8).padding(.vertical,3)
+                                .background(Color.primary.opacity(0.055),in:Capsule())
+                        }
+                        Spacer()
+                        if lib.page == .recent{
+                            Button("清空记录"){lib.recent=[];lib.save([],"recent")}.buttonStyle(ActionStyle())
+                        }
+                        if !lib.usableTracks.isEmpty {
+                            Button{lib.playAll()}label:{
+                                Label(lib.usableTracks.count == tracks.count ? "播放全部":"播放已登录平台",systemImage:"play.fill")
+                            }.buttonStyle(ActionStyle(strong:true))
+                        }
+                    }.padding(.bottom,10)
+                    if lib.filter == .apple && !AppleCatalog.enabled && !home{
+                        Text("香港区公开搜索 · 点击任意歌曲将在内置 Apple 官方网页中查找播放")
+                            .font(.system(size:12.5)).foregroundStyle(secondaryInk).padding(.bottom,10)
+                    }
+                    HStack(spacing:13){
+                        Text("歌曲 / 歌手").frame(maxWidth:.infinity,alignment:.leading).padding(.leading,57)
+                        Text("专辑").frame(maxWidth:.infinity,alignment:.leading)
+                        Text("平台").frame(width:96,alignment:.leading)
+                        Text("时长").frame(width:44,alignment:.trailing)
+                        Spacer().frame(width:72)
+                    }
+                    .font(.system(size:11.5,weight:.medium))
+                    .foregroundStyle(secondaryInk)
+                    .padding(.horizontal,12).padding(.bottom,6)
+                    Rectangle().fill(hairline).frame(height:1).padding(.bottom,6)
+                    LazyVStack(spacing:3){
+                        ForEach(tracks,id:\.key){t in SongRow(t:t)}
+                    }
+                    if lib.more && lib.loaders.isEmpty {
+                        Button("加载更多"){lib.refresh(append:true)}.buttonStyle(ActionStyle()).frame(maxWidth:.infinity).padding(.top,20)
+                    }
+                }
+                if mixes.isEmpty && tracks.isEmpty {empty}
+            }
+        }.padding(.horizontal,28).padding(.bottom,36).padding(.top,6)
+    }
+    var filters:some View{
+        HStack(spacing:8){
+            TextTab(title:"全部",selected:lib.filter==nil){lib.go(lib.page)}
+            ForEach(lib.sources.filter{$0.qr || ($0 == .huawei && lib.page != .daily) || (lib.page != .mine && lib.page != .daily)}){s in
+                TextTab(title:s.short,selected:lib.filter==s){lib.go(lib.page,s)}
+            }
+        }
+    }
+    var emptyText:String {
+        if !lib.errors.isEmpty{return "未能连接音乐平台"}
+        if lib.page == .mine && lib.filter == .huawei && lib.accounts[.huawei] != nil{return "当前华为账号暂无可显示的歌单"}
+        switch lib.page {
+        case .likes:return "点按歌曲旁的爱心，收藏喜欢的版本"
+        case .recent:return "播放过的歌曲会显示在这里"
+        case .queue:return "从推荐或搜索结果中添加歌曲"
+        case .mine,.daily:return "请登录对应平台查看"+lib.page.title
+        default:return "没有找到歌曲，试试其他关键词"
+        }
+    }
+    var empty:some View{
+        VStack(spacing:16){
+            if lib.loaders.isEmpty {
+                ZStack{
+                    Circle().fill(accentSoft).frame(width:64,height:64)
+                    Image(systemName:locked ? "person.crop.circle":"music.note.list").font(.system(size:28,weight:.medium)).foregroundStyle(accentInk)
+                }
+                Text(emptyText).font(.system(size:14)).foregroundStyle(secondaryInk)
+                if locked || lib.page == .daily || lib.page == .mine{
+                    Button("前往平台账号"){lib.go(.accounts)}.buttonStyle(ActionStyle(strong:true))
+                }else if !lib.errors.isEmpty {
+                    Button("重新连接"){lib.refresh(force:true)}.buttonStyle(ActionStyle(strong:true))
+                }
+            }else{
+                ProgressView().controlSize(.regular)
+                Text("正在拉取曲库…").font(.system(size:13.5)).foregroundStyle(secondaryInk)
+            }
+        }.frame(maxWidth:.infinity).padding(.top,72)
+    }
+}
+
+struct PlayerBar:View{
+    @EnvironmentObject var lib:Library
+    @State private var moving=false
+    @State private var pos=0.0
+    var body:some View{
+        HStack(spacing:20){
+            HStack(spacing:12){
+                if let t=lib.current{
+                    Cover(url:t.cover,radius:10).frame(width:52,height:52)
+                        .shadow(color:.black.opacity(0.14),radius:6,y:2)
+                    VStack(alignment:.leading,spacing:4){
+                        Text(t.title).font(.system(size:14,weight:.semibold)).foregroundStyle(primaryInk).lineLimit(1)
+                        HStack(spacing:5){
+                            Circle().fill(t.source.tint).frame(width:6,height:6)
+                            Text(t.artist+" · "+t.source.short).font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength:0)
+                    let liked=lib.likes.contains{$0.key==t.key}
+                    IconButton(liked ? "heart.fill":"heart","喜欢",liked){lib.toggleLike(t)}
+                }else{
+                    RoundedRectangle(cornerRadius:10,style:.continuous).fill(selectedBG).frame(width:48,height:48)
+                        .overlay{Image(systemName:"music.note").font(.system(size:18)).foregroundStyle(secondaryInk)}
+                    VStack(alignment:.leading,spacing:3){
+                        Text("声屿").font(.system(size:13.5,weight:.semibold)).foregroundStyle(primaryInk)
+                        Text("选择一首歌开始聆听").font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                    }
+                }
+            }.frame(width:255,alignment:.leading)
+            VStack(spacing:5){
+                HStack(spacing:16){
+                    IconButton("shuffle","随机播放",lib.shuffle,size:14){lib.shuffle.toggle()}
+                    IconButton("backward.end.fill","上一首",size:16){lib.skip(-1)}.disabled(lib.queue.isEmpty)
+                    Button{lib.toggle()}label:{
+                        ZStack{
+                            Circle()
+                                .fill(LinearGradient(colors:[accentInk,recordLabel],startPoint:.topLeading,endPoint:.bottomTrailing))
+                                .frame(width:38,height:38)
+                                .shadow(color:accentInk.opacity(0.32),radius:6,y:3)
+                            if lib.preparing{ProgressView().controlSize(.small).colorScheme(.dark)}
+                            else{Image(systemName:lib.playing ? "pause.fill":"play.fill").font(.system(size:15,weight:.bold)).foregroundStyle(.white).offset(x:lib.playing ? 0:1)}
+                        }
+                    }.buttonStyle(.plain)
+                        .disabled(lib.current == nil && !lib.tracks.contains(where:{$0.source != .apple || AppleCatalog.enabled}))
+                        .accessibilityLabel("播放或暂停")
+                        .keyboardShortcut(.space,modifiers:[])
+                    IconButton("forward.end.fill","下一首",size:16){lib.skip(1)}.disabled(lib.queue.isEmpty)
+                    IconButton(lib.repeatOne ? "repeat.1":"repeat","单曲循环",lib.repeatOne,size:14){lib.repeatOne.toggle()}
+                }
+                HStack(spacing:8){
+                    Text(clock(moving ? pos:lib.time)).frame(width:34,alignment:.trailing)
+                    Slider(value:Binding(get:{moving ? pos : min(lib.time,max(1,lib.duration))},set:{pos=$0}),in:0...max(1,lib.duration)){edit in
+                        moving=edit;if !edit{lib.seek(pos)}
+                    }.controlSize(.mini).disabled(lib.duration<=0)
+                    Text(clock(lib.duration)).frame(width:34,alignment:.leading)
+                }.font(.system(size:10.5).monospacedDigit()).foregroundStyle(secondaryInk)
+            }.frame(maxWidth:.infinity)
+            HStack(spacing:8){
+                Spacer()
+                if !lib.level.isEmpty{
+                    Text(lib.level)
+                        .font(.system(size:10.5,weight:.semibold))
+                        .foregroundStyle(accentInk)
+                        .padding(.horizontal,7).padding(.vertical,3)
+                        .background(accentSoft,in:Capsule())
+                }
+                if !lib.isApple{
+                    IconButton(lib.volume>0 ? "speaker.wave.2":"speaker.slash","静音",size:13.5){lib.volume=lib.volume>0 ? 0:0.75}
+                    Slider(value:$lib.volume,in:0...1).controlSize(.mini).frame(width:82)
+                }
+                IconButton("list.bullet","播放队列",lib.page == .queue,size:15){lib.go(.queue)}
+            }.frame(width:255)
+        }
+        .padding(.horizontal,24).frame(height:84)
+        .background(cardBG)
+    }
+}
+
+struct Root:View{
+    @EnvironmentObject var lib:Library
+    var body:some View{
+        VStack(spacing:0){
+            HStack(spacing:0){
+                Side()
+                Rectangle().fill(hairline).frame(width:1)
+                if lib.page == .appleWeb{
+                    ApplePlayerPage(web:lib.appleWeb).background(mainBG)
+                }else{
+                    VStack(spacing:0){
+                        Header()
+                        ScrollView{
+                            Feed()
+                        }.id(lib.cacheKey).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    }.background(mainBG)
+                }
+            }
+            if lib.page != .appleWeb{
+                Rectangle().fill(hairline).frame(height:1)
+                PlayerBar()
+            }
+        }
+        .tint(accentInk)
+        .frame(minWidth:1020,minHeight:700)
+        .overlay(alignment:.bottom){
+            if !lib.prompt.isEmpty{
+                Text(lib.prompt)
+                    .font(.system(size:13,weight:.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal,18).padding(.vertical,11)
+                    .background(Color.black.opacity(0.84),in:Capsule())
+                    .shadow(color:.black.opacity(0.22),radius:10,y:4)
+                    .padding(.bottom,102)
+                    .onTapGesture{lib.prompt=""}
+            }
+        }
+        .sheet(isPresented:$lib.showSettings){PreferencesPanel().environmentObject(lib)}
+        .sheet(item:$lib.signIn,onDismiss:{lib.dismissLogin()}){s in LoginPanel(s:s).environmentObject(lib)}
+    }
+}

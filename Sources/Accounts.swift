@@ -1,0 +1,245 @@
+import SwiftUI
+
+struct LoginPanel:View {
+    @EnvironmentObject var lib:Library
+    let s:Service
+    @State private var qr:NSImage?
+    @State private var text="正在获取二维码…"
+    @State private var failed=false
+    @State private var attempt=0
+    var body:some View {
+        VStack(spacing:18){
+            HStack(spacing:10){
+                Badge(s:s,size:30)
+                Text(s.name).font(.system(size:17,weight:.bold))
+                Spacer()
+                IconButton("xmark","关闭"){lib.dismissLogin()}.keyboardShortcut(.cancelAction)
+            }
+            ZStack{
+                RoundedRectangle(cornerRadius:18,style:.continuous).fill(.white)
+                    .shadow(color:.black.opacity(0.08),radius:10,y:4)
+                if let qr {Image(nsImage:qr).interpolation(.none).resizable().scaledToFit().padding(16)}
+                else if failed{Image(systemName:"qrcode").font(.system(size:68)).foregroundStyle(.gray)}
+                else{ProgressView()}
+            }.frame(width:220,height:220).overlay(RoundedRectangle(cornerRadius:18,style:.continuous).stroke(hairline))
+            Text(text).font(.system(size:13.5)).foregroundStyle(secondaryInk).multilineTextAlignment(.center).frame(minHeight:26)
+            if failed {Button("刷新二维码"){attempt+=1}.buttonStyle(ActionStyle(strong:true))}
+        }.padding(26).frame(width:330).background(mainBG).task(id:attempt){await connect()}
+    }
+    func connect()async{
+        failed=false;qr=nil;text="正在获取二维码…"
+        do{
+            let response=try await lib.catalog.request(s,"qr")
+            try Task.checkCancellation()
+            guard let code=response.qr else{throw Problem("二维码无法显示，请刷新")}
+            qr=code;text=s == .qq ? "请用手机 QQ 扫码":"请用网易云音乐 App 扫码"
+            for _ in 0..<72 {
+                try await Task.sleep(for:.seconds(2))
+                let result=try await lib.catalog.request(s,"poll")
+                if let p=result.profile,result.status=="success"{
+                    if !Task.isCancelled{lib.signedIn(s,p)}else{lib.accounts[s]=p}
+                    return
+                }
+                try Task.checkCancellation()
+                if result.status=="expired"{break}
+                if result.status=="scanned"{text="已扫码，请在手机上确认"}
+            }
+            throw Problem("二维码已失效")
+        }catch{if !Task.isCancelled{failed=true;qr=nil;text=error.localizedDescription}}
+    }
+}
+
+struct AccountPage:View {
+    @EnvironmentObject var lib:Library
+    @State private var more=false
+    var body:some View{
+        VStack(alignment:.leading,spacing:0){
+            HStack(alignment:.center) {
+                VStack(alignment:.leading,spacing:4){
+                    Text("平台账号").font(.system(size:28,weight:.bold)).foregroundStyle(primaryInk)
+                    Text("各平台独立保存会话，随时切换或退出").font(.system(size:13)).foregroundStyle(secondaryInk)
+                }
+                Spacer()
+                IconButton("info.circle","账号说明"){more.toggle()}
+                    .popover(isPresented:$more,arrowEdge:.bottom){
+                        VStack(alignment:.leading,spacing:9){
+                            Text("关于账号").font(.headline)
+                            Text("每个平台独立登录。华为、网易云和 QQ 的会话保存在本机钥匙串。请核对授权信息后再确认。")
+                            Text("华为音乐使用第三方听澜插件，登录标识并非听澜自行注册，存在账号受限风险。")
+                            Link("听澜的说明",destination:SourcePackage.disclaimer)
+                            Text("Apple 的登录和播放由官方网页处理。请在网页内退出 Apple 账号。")
+                        }.lineSpacing(4).padding(18).frame(width:320)
+                    }
+            }.padding(.bottom,24)
+            VStack(spacing:12){
+                ForEach(Service.allCases){s in
+                    HStack(spacing:16){
+                        Badge(s:s,size:44)
+                        VStack(alignment:.leading,spacing:4){
+                            HStack(spacing:8){
+                                Text(s.name).font(.system(size:15.5,weight:.semibold)).foregroundStyle(primaryInk)
+                                if lib.accounts[s] != nil{
+                                    HStack(spacing:4){
+                                        Circle().fill(Color.green).frame(width:6,height:6)
+                                        Text("已登录").font(.system(size:11,weight:.semibold)).foregroundStyle(.green)
+                                    }
+                                    .padding(.horizontal,7).padding(.vertical,2)
+                                    .background(Color.green.opacity(0.12),in:Capsule())
+                                }else if s == .apple && !AppleCatalog.enabled{
+                                    Text("免付费网页版").font(.system(size:11,weight:.medium)).foregroundStyle(secondaryInk)
+                                        .padding(.horizontal,7).padding(.vertical,2)
+                                        .background(Color.primary.opacity(0.06),in:Capsule())
+                                }
+                            }
+                            if let profile=lib.accounts[s]{
+                                Text(profile.nickname).font(.system(size:13)).lineLimit(1).foregroundStyle(secondaryInk)
+                            }else if s == .apple && !AppleCatalog.enabled{
+                                Text("通过内置 Apple 官方网页登录并播放").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                            }else if s == .huawei{
+                                Text("内置听澜第三方音源 · 授权前请核对风险说明").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                            }else{
+                                Text("扫码登录后可同步歌单与每日推荐").font(.system(size:12.5)).foregroundStyle(secondaryInk)
+                            }
+                        }
+                        Spacer()
+                        action(s)
+                    }
+                    .padding(.horizontal,18).padding(.vertical,16)
+                    .background(cardBG,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(subtleBorder,lineWidth:1))
+                    .shadow(color:.black.opacity(0.035),radius:6,y:2)
+                }
+            }
+        }.padding(.top,26).frame(maxWidth:680).frame(maxWidth:.infinity)
+    }
+    @ViewBuilder func action(_ s:Service)->some View{
+        if s == .huawei && lib.huaweiBusy{ProgressView().controlSize(.small)}
+        else if s == .huawei && !lib.huaweiEnabled{
+            Button("重新启用"){Task{await lib.enableHuawei()}}.buttonStyle(ActionStyle())
+        }else if lib.accounts[s] != nil{
+            if s == .apple {Text("已授权").foregroundStyle(.secondary)}
+            else{Button("退出登录"){lib.disconnect(s)}.buttonStyle(ActionStyle())}
+        }else if s == .apple && !AppleCatalog.enabled{
+            Button{lib.openApple()}label:{Text("打开播放器").frame(minWidth:76)}.buttonStyle(ActionStyle(strong:true))
+        }else{
+            Button{lib.login(s)}label:{Text(s.qr ? "扫码登录":"登录").frame(minWidth:76)}.buttonStyle(ActionStyle(strong:true))
+        }
+    }
+}
+
+struct PreferencesPanel:View{
+    @EnvironmentObject var lib:Library
+    @State private var checking=false
+    @State private var version="听澜音源 "+SourcePackage.version
+    @Environment(\.dismiss) var dismiss
+    var body:some View{
+        VStack(alignment:.leading,spacing:20){
+            HStack{
+                Text("设置").font(.system(size:20,weight:.bold))
+                Spacer()
+                IconButton("xmark","关闭"){dismiss()}.keyboardShortcut(.cancelAction)
+            }
+            HStack{
+                VStack(alignment:.leading,spacing:2){
+                    Text("首选音质").font(.system(size:14,weight:.medium))
+                    Text("实际音质取决于各平台账号权益").font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                }
+                Spacer()
+                Picker("首选音质",selection:$lib.quality){Text("高品质").tag("exhigh");Text("无损优先").tag("lossless")}.labelsHidden().pickerStyle(.segmented).frame(width:192)
+                    .onChange(of:lib.quality){_,v in UserDefaults.standard.set(v,forKey:"quality")}
+            }
+            Divider()
+            HStack{
+                VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}
+                Spacer()
+                Button(checking ? "正在检查…":"检查更新"){
+                    checking=true
+                    Task{
+                        defer{checking=false}
+                        do{version=SourcePackage.version+" · "+(try await SourcePackage.check().description)}
+                        catch{version="无法连接更新服务"}
+                    }
+                }.buttonStyle(ActionStyle()).disabled(checking)
+                Button(lib.huaweiEnabled ? "停用并退出":"启用"){
+                    if lib.huaweiEnabled{lib.disableHuawei()}else{Task{await lib.enableHuawei()}}
+                    dismiss()
+                }.buttonStyle(ActionStyle()).disabled(lib.huaweiBusy)
+            }
+            HStack(spacing:16){Link("发布记录",destination:SourcePackage.releases);Link("授权与风险",destination:SourcePackage.disclaimer)}.font(.system(size:12.5))
+            Divider()
+            HStack{
+                Vinyl(size:24)
+                Text("声屿 "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).font(.system(size:13,weight:.medium))
+                Spacer()
+                Button("完成"){dismiss()}.buttonStyle(ActionStyle(strong:true)).keyboardShortcut(.defaultAction)
+            }
+        }.padding(26).frame(width:500).background(mainBG)
+    }
+}
+
+struct HuaweiHub:View {
+    @EnvironmentObject var lib:Library
+    @State private var index=0
+    var account:Bool{lib.accounts[.huawei] != nil}
+    var featured:Track?{
+        let list=lib.tracks
+        return list.isEmpty ? nil : list[index%list.count]
+    }
+    var body:some View{
+        VStack(alignment:.leading,spacing:18){
+            HStack(spacing:12){
+                Text("华为音乐").font(.system(size:28,weight:.bold)).foregroundStyle(primaryInk)
+                Spacer()
+                if lib.huaweiBusy{ProgressView().controlSize(.small)}
+                else if lib.huaweiEnabled{
+                    if !account{Link("第三方授权风险",destination:SourcePackage.disclaimer).font(.system(size:12.5)).foregroundStyle(secondaryInk)}
+                    Button(account ? "我的歌单":"登录华为账号"){
+                        if account{lib.go(.mine,.huawei)}else{lib.login(.huawei)}
+                    }.buttonStyle(ActionStyle(strong:true))
+                }else{Button("启用"){Task{await lib.enableHuawei()}}.buttonStyle(ActionStyle(strong:true))}
+            }
+            if !lib.huaweiEnabled {
+                if !lib.huaweiBusy{Text(lib.huaweiIssue.isEmpty ? "华为音乐已停用":lib.huaweiIssue).foregroundStyle(secondaryInk)}
+            }else{
+                ScrollView(.horizontal,showsIndicators:false){
+                    HStack(spacing:8){
+                        ForEach(lib.artists,id:\.self){artist in
+                            TextTab(title:artist,selected:artist==lib.featuredArtist){index=0;lib.chooseArtist(artist)}
+                        }
+                    }
+                }
+                if let track=featured {
+                    HStack(spacing:28){
+                        ZStack(alignment:.leading){
+                            Vinyl(size:132).offset(x:56)
+                            Cover(url:track.cover,radius:12).frame(width:138,height:138)
+                                .shadow(color:.black.opacity(0.22),radius:12,y:5)
+                        }.frame(width:192,alignment:.leading)
+                        VStack(alignment:.leading,spacing:8){
+                            Text("精选单曲").font(.system(size:11.5,weight:.semibold)).foregroundStyle(accentInk)
+                            Text(track.title).font(.system(size:24,weight:.bold)).foregroundStyle(primaryInk).lineLimit(1)
+                            Text([track.artist,track.album ?? ""].filter{!$0.isEmpty}.joined(separator:"  ·  "))
+                                .font(.system(size:13.5)).foregroundStyle(secondaryInk).lineLimit(1)
+                            HStack(spacing:10){
+                                Button{lib.play(track,lib.tracks)}label:{Label("立即播放",systemImage:"play.fill")}.buttonStyle(ActionStyle(strong:true))
+                                IconButton(lib.likes.contains(where:{$0.key==track.key}) ? "heart.fill":"heart","喜欢这首歌",lib.likes.contains(where:{$0.key==track.key})){lib.toggleLike(track)}
+                            }.padding(.top,8)
+                        }
+                        Spacer(minLength:0)
+                        HStack(spacing:6){
+                            IconButton("chevron.left","上一首精选"){index=(index+lib.tracks.count-1)%max(1,lib.tracks.count)}
+                            IconButton("chevron.right","下一首精选"){index=(index+1)%max(1,lib.tracks.count)}
+                        }
+                    }
+                    .padding(20)
+                    .background(
+                        LinearGradient(colors:[cardBG,accentSoft.opacity(0.45)],startPoint:.topLeading,endPoint:.bottomTrailing),
+                        in:RoundedRectangle(cornerRadius:18,style:.continuous)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius:18,style:.continuous).stroke(subtleBorder,lineWidth:1))
+                    .shadow(color:.black.opacity(0.04),radius:10,y:3)
+                }
+            }
+        }
+    }
+}
