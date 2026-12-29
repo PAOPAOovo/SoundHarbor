@@ -492,13 +492,13 @@ private final class LyricRowNSView:NSView {
         isBrowsingFocus = browsingFocus
 
         let targetScale:CGFloat = singing ? 1.00 : (browsingFocus ? 0.90 : 0.78)
-        if abs(targetScale - currentScale) > 0.001 {
-            let fromScale = currentScale
-            currentScale = targetScale
-            if let layer = scaleHost.layer {
-                let hostSize = scaleHost.bounds.size
+        if let layer = scaleHost.layer {
+            let hostSize = scaleHost.bounds.size
+            let toT = centeredScaleTransform(targetScale, size:hostSize)
+            if abs(targetScale - currentScale) > 0.001 {
+                let fromScale = currentScale
+                currentScale = targetScale
                 let fromT = centeredScaleTransform(fromScale, size:hostSize)
-                let toT = centeredScaleTransform(targetScale, size:hostSize)
                 if animated && hostSize.width > 0 {
                     let anim = CASpringAnimation(keyPath:"transform")
                     anim.fromValue = NSValue(caTransform3D:fromT)
@@ -515,6 +515,11 @@ private final class LyricRowNSView:NSView {
                     layer.transform = toT
                     CATransaction.commit()
                 }
+            } else if hostSize.width > 0 && !CATransform3DEqualToTransform(layer.transform, toT) {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.transform = toT
+                CATransaction.commit()
             }
         }
 
