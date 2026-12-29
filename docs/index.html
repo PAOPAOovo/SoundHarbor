@@ -407,7 +407,7 @@
     <div class="container">
       <div class="eyebrow reveal in">
         <span class="pulse"></span>
-        <span id="hero-ver-badge">v1.0.8 现已发布 · 支持 macOS、Linux 和 Windows</span>
+        <span id="hero-ver-badge">支持 macOS、Linux 和 Windows</span>
       </div>
       <h1 class="reveal in reveal-d1">一个轻量软件，<br /><span class="grad">管好你的全部音乐平台</span></h1>
       <p class="hero-sub reveal in reveal-d2">
@@ -617,7 +617,7 @@
       <div class="sec-head reveal">
         <div class="sec-kicker">Download</div>
         <h2>选择你的系统，即刻开听</h2>
-        <p>三端安装包使用统一版本号。Windows 版目前供测试。</p>
+        <p>选择对应系统的正式安装包。</p>
       </div>
       <div class="dl-grid">
         <div class="spot-card dl-card reveal">
@@ -649,13 +649,13 @@
         </div>
 
         <div class="spot-card dl-card reveal reveal-d2">
-          <div class="dl-os">Windows x64 <span class="dl-ver" id="ver-win">v1.0.8</span></div>
-          <div class="dl-desc">适用于 Windows 10/11 x64 测试。支持任务栏播控、媒体键、桌面歌词和智能混音。</div>
+          <div class="dl-os">Windows x64 <span class="dl-ver" id="ver-win">v1.0.9</span></div>
+          <div class="dl-desc">适用于 Windows 10/11 x64。支持任务栏播控、媒体键、桌面歌词和智能混音。</div>
           <div class="dl-btns">
-            <a id="dl-win-exe" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64-Setup.exe">
+            <a id="dl-win-exe" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.9/SoundHarbor-1.0.9-win-x64-Setup.exe">
               <span>下载安装包 (.exe)</span><span>⬇</span>
             </a>
-            <a id="dl-win-zip" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64.zip">
+            <a id="dl-win-zip" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.9/SoundHarbor-1.0.9-win-x64.zip">
               <span>下载便携包 (.zip)</span><span>⬇</span>
             </a>
           </div>
@@ -810,7 +810,7 @@
       eqWrap.appendChild(s)
     }
 
-    // Keep the download cards and version badges aligned to one release.
+    // Each platform selects its newest stable release with a full set of downloads.
     const targets = {
       'dl-mac-dmg': v => `SoundHarbor-${v}-arm64.dmg`,
       'dl-linux-deb': v => `SoundHarbor-${v}-amd64.deb`,
@@ -827,29 +827,46 @@
     function updateHero() {
       if (preferred) {
         heroBtn.href = document.getElementById(preferred).href
-        heroBtn.textContent = preferred === 'dl-win-exe' ? '下载 Windows x64 测试版' : '下载 Linux x86_64 版'
+        heroBtn.textContent = preferred === 'dl-win-exe' ? '下载 Windows x64 版' : '下载 Linux x86_64 版'
       }
     }
     updateHero()
 
-    fetch('https://api.github.com/repos/PAOPAOovo/SoundHarbor/releases/latest')
-      .then(response => response.ok ? response.json() : null)
-      .then(release => {
-        if (!release || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return
-        const version = release.tag_name.slice(1)
-        const downloads = Object.entries(targets).map(([id, filename]) => {
-          const asset = (release.assets || []).find(entry => entry.name === filename(version))
-          return [id, asset?.browser_download_url]
-        })
-        if (downloads.some(([, url]) => !url)) return
-        for (const [id, url] of downloads) document.getElementById(id).href = url
-        for (const id of ['ver-mac', 'ver-linux', 'ver-win']) {
-          document.getElementById(id).textContent = release.tag_name
+    const platformDownloads = {
+      'ver-mac': ['dl-mac-dmg'],
+      'ver-linux': ['dl-linux-deb', 'dl-linux-appimage', 'dl-linux-tar'],
+      'ver-win': ['dl-win-exe', 'dl-win-zip'],
+    }
+    const compareVersions = (a, b) => {
+      const left = a.split('.').map(Number)
+      const right = b.split('.').map(Number)
+      return left[0] - right[0] || left[1] - right[1] || left[2] - right[2]
+    }
+
+    fetch('https://api.github.com/repos/PAOPAOovo/SoundHarbor/releases?per_page=30')
+      .then(response => response.ok ? response.json() : [])
+      .then(releases => {
+        if (!Array.isArray(releases)) return
+        const stable = releases.filter(release => !release.draft && !release.prerelease &&
+          /^v\d+\.\d+\.\d+$/.test(release.tag_name))
+          .sort((a, b) => compareVersions(b.tag_name.slice(1), a.tag_name.slice(1)))
+        for (const [badgeId, ids] of Object.entries(platformDownloads)) {
+          const badge = document.getElementById(badgeId)
+          const release = stable.find(item => ids.every(id =>
+            (item.assets || []).some(asset => asset.name === targets[id](item.tag_name.slice(1)))))
+          if (!release) continue
+          const version = release.tag_name.slice(1)
+          if (compareVersions(version, badge.textContent.trim().slice(1)) < 0) continue
+          for (const id of ids) {
+            const asset = release.assets.find(item => item.name === targets[id](version))
+            document.getElementById(id).href = asset.browser_download_url
+          }
+          badge.textContent = release.tag_name
+          if (badgeId === 'ver-linux') {
+            document.querySelector('#dl-linux-deb').closest('.dl-card').querySelector('.dl-cmd').textContent =
+              'sudo dpkg -i ' + targets['dl-linux-deb'](version)
+          }
         }
-        document.getElementById('hero-ver-badge').textContent =
-          release.tag_name + ' · macOS、Linux 和 Windows'
-        document.querySelector('#dl-linux-deb').closest('.dl-card').querySelector('.dl-cmd').textContent =
-          'sudo dpkg -i ' + targets['dl-linux-deb'](version)
         updateHero()
       })
       .catch(() => {})

@@ -24,7 +24,7 @@
 - **按需纯净展示**：只在「平台账号」中登录或启用的平台才会出现在侧栏、推荐和搜索结果中，未接入的平台零打扰。
 - **跨平台原唱严选换源**：遇到无版权或试听受限时，自动在已登录的其余平台中严选匹配原唱母带（自动拦截翻唱、DJ、Remix 与错配艺人）并无缝接管播放。
 - **原生 120Hz 极致流畅**：独立的播放时钟隔离架构、`NSCache` + 后台缩略图下采样封面引擎、原生 AppKit 歌词滚动引擎，几百首歌单滑动与全屏播放全程丝滑低占用。
-- **跨端支持**：三端统一发布 **v1.0.8**，覆盖 **macOS（Apple Silicon）**、**Linux（x86_64）** 和 **Windows（x64 测试版）**。
+- **跨端支持**：支持 **macOS（Apple Silicon）**、**Linux（x86_64）** 和 **Windows（x64）**，各平台独立发布。
 
 ---
 
@@ -66,7 +66,7 @@
 
 ## 安装与使用
 
-从 [v1.0.8 发布页](../../releases/tag/v1.0.8) 下载三端安装包。
+[macOS 和 Linux v1.0.8](../../releases/tag/v1.0.8) · [Windows v1.0.9](../../releases/tag/v1.0.9)
 
 ### macOS（Apple Silicon · macOS 14.0+）
 1. 下载 `SoundHarbor-x.x.x-arm64.dmg`，双击打开后将 **「声屿」** 拖入 **「Applications」**。
@@ -87,9 +87,9 @@
 
 Linux 版提供系统托盘播控、悬浮歌词和等功率淡入淡出。
 
-### Windows（Windows 10/11 · x64 · 测试版）
+### Windows（Windows 10/11 · x64）
 
-- 下载 [安装包 EXE](../../releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64-Setup.exe)，或解压 [便携 ZIP](../../releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64.zip) 后打开 `SoundHarbor.exe`。
+- 下载 [安装包 EXE](../../releases/download/v1.0.9/SoundHarbor-1.0.9-win-x64-Setup.exe)，或解压 [便携 ZIP](../../releases/download/v1.0.9/SoundHarbor-1.0.9-win-x64.zip) 后打开 `SoundHarbor.exe`。
 - Windows 版支持任务栏播控、媒体键、置顶歌词，以及按片头响度和节拍调整的智能混音。NSIS 安装版会检查 GitHub 的 Windows 更新，可确认下载并安装。便携版手动更新。
 - 安装包尚未签名。华为、网易云和 QQ 的真实登录与会员整曲播放尚待 Windows 实测。验证单个平台时，可在设置里关闭“自动切换音源”。
 
