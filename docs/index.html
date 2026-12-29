@@ -3,93 +3,113 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>声屿 SoundHarbor · 原生多平台桌面音乐管理与播放台</title>
-  <meta name="description" content="声屿（SoundHarbor）是一款开源的多平台桌面音乐管理与播放软件，聚合网易云音乐、QQ 音乐、华为音乐、酷狗、酷我、哔哩哔哩与 Apple Music，支持 macOS 与 Linux。原生 120Hz 真逐字歌词、跨平台原唱换源、本地智能混音与今日心情漫游。" />
+  <title>声屿 SoundHarbor · 轻量多平台桌面音乐管理台</title>
+  <meta name="description" content="声屿（SoundHarbor）是一款开源轻量多平台桌面音乐管理与播放软件，聚合网易云、QQ、华为、酷狗、酷我、哔哩哔哩与 Apple Music。主打多平台原唱自动换源、B 站多 P 合集展开与歌词校准、极致轻量低占用，支持 macOS 与 Linux。" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <style>
     :root {
       --accent: #d9452c;
-      --accent-2: #ef6c4d;
+      --accent-2: #f06d48;
       --accent-soft: rgba(217, 69, 44, 0.10);
-      --bg: #faf9f7;
+      --bg: #f6f5f2;
       --bg-elev: #ffffff;
-      --bg-muted: #f2f1ed;
-      --ink: #18181b;
-      --ink-2: #63636a;
-      --ink-3: #8e8e96;
-      --hairline: rgba(24, 24, 27, 0.08);
-      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.04);
-      --shadow-lg: 0 28px 80px rgba(18, 18, 24, 0.14);
-      --radius: 22px;
+      --bg-muted: #eceae4;
+      --ink: #16161a;
+      --ink-2: #5c5c66;
+      --ink-3: #8c8c96;
+      --hairline: rgba(22, 22, 26, 0.08);
+      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.04);
+      --shadow-lg: 0 32px 88px rgba(16, 16, 24, 0.14);
+      --radius: 24px;
     }
-    html[data-theme="ocean"] { --accent: #0071e3; --accent-2: #3898ff; --accent-soft: rgba(0, 113, 227, 0.10); }
-    html[data-theme="emerald"] { --accent: #0d9468; --accent-2: #22b886; --accent-soft: rgba(13, 148, 104, 0.10); }
+    html[data-theme="ocean"] { --accent: #0071e3; --accent-2: #3b9cff; --accent-soft: rgba(0, 113, 227, 0.10); }
+    html[data-theme="emerald"] { --accent: #0d9468; --accent-2: #24bf8c; --accent-soft: rgba(13, 148, 104, 0.10); }
     html[data-theme="obsidian"] {
-      --accent: #ff6b52; --accent-2: #ff8a73; --accent-soft: rgba(255, 107, 82, 0.14);
-      --bg: #0f1013; --bg-elev: #18191e; --bg-muted: #1f2026;
+      --accent: #ff6b52; --accent-2: #ff8c75; --accent-soft: rgba(255, 107, 82, 0.14);
+      --bg: #0d0e11; --bg-elev: #16171d; --bg-muted: #1e2028;
       --ink: #f5f5f7; --ink-2: #a1a1aa; --ink-3: #71717a;
       --hairline: rgba(255, 255, 255, 0.09);
-      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.25);
-      --shadow-lg: 0 32px 90px rgba(0, 0, 0, 0.55);
+      --shadow-sm: 0 2px 14px rgba(0, 0, 0, 0.28);
+      --shadow-lg: 0 36px 96px rgba(0, 0, 0, 0.58);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
       background: var(--bg); color: var(--ink);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans CJK SC", sans-serif;
       -webkit-font-smoothing: antialiased;
       line-height: 1.6;
-      transition: background 0.28s ease, color 0.28s ease;
+      transition: background 0.3s ease, color 0.3s ease;
       overflow-x: hidden;
     }
     a { color: inherit; text-decoration: none; }
     .container { width: 100%; max-width: 1140px; margin: 0 auto; padding: 0 24px; }
 
-    /* Sticky Frosted Navbar */
+    /* Scroll Progress Bar */
+    .scroll-progress {
+      position: fixed; top: 0; left: 0; height: 2.5px; width: 0%; z-index: 99;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.08s linear;
+    }
+
+    /* Sticky Navbar */
     .nav-wrap {
       position: sticky; top: 0; z-index: 60;
-      backdrop-filter: saturate(180%) blur(20px);
-      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      backdrop-filter: saturate(180%) blur(22px);
+      -webkit-backdrop-filter: saturate(180%) blur(22px);
       background: color-mix(in srgb, var(--bg) 78%, transparent);
       border-bottom: 1px solid var(--hairline);
     }
-    .nav {
-      height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
-    .brand img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 3px 10px rgba(0,0,0,0.18); }
-    .brand-en { font-weight: 500; color: var(--ink-3); font-size: 13.5px; margin-left: 2px; }
-    .nav-links { display: flex; align-items: center; gap: 26px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+    .nav { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -0.02em; }
+    .brand img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+    .brand-en { font-weight: 500; color: var(--ink-3); font-size: 13px; }
+    .nav-links { display: flex; align-items: center; gap: 28px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+    .nav-links a { position: relative; transition: color 0.16s; }
     .nav-links a:hover { color: var(--ink); }
     .nav-right { display: flex; align-items: center; gap: 10px; }
     .theme-dots {
       display: flex; align-items: center; gap: 6px; padding: 5px 9px;
       border-radius: 999px; background: var(--bg-muted); border: 1px solid var(--hairline);
     }
-    .theme-dot {
-      width: 14px; height: 14px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
-      transition: transform 0.15s;
-    }
-    .theme-dot:hover { transform: scale(1.18); }
-    .theme-dot.active { border-color: var(--ink); transform: scale(1.1); }
+    .theme-dot { width: 13px; height: 13px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform 0.16s; }
+    .theme-dot:hover { transform: scale(1.2); }
+    .theme-dot.active { border-color: var(--ink); transform: scale(1.12); }
     .nav-gh {
       height: 34px; padding: 0 14px; border-radius: 999px;
       border: 1px solid var(--hairline); background: var(--bg-elev);
       font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
-      transition: transform 0.14s, border-color 0.14s;
+      transition: transform 0.15s, border-color 0.15s;
     }
     .nav-gh:hover { transform: translateY(-1px); border-color: var(--accent); }
 
-    /* Hero */
-    .hero {
-      padding: 78px 0 64px; text-align: center; position: relative;
+    /* Scroll Reveal Animations */
+    .reveal {
+      opacity: 0;
+      transform: translateY(34px) scale(0.985);
+      transition: opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1), transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
     }
-    .hero-glow {
-      position: absolute; top: -80px; left: 50%; transform: translateX(-50%);
-      width: 820px; height: 420px; pointer-events: none; z-index: -1;
-      background: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 16%, transparent) 0%, transparent 70%);
-      filter: blur(40px);
+    .reveal.in { opacity: 1; transform: translateY(0) scale(1); }
+    .reveal-d1 { transition-delay: 0.08s; }
+    .reveal-d2 { transition-delay: 0.16s; }
+    .reveal-d3 { transition-delay: 0.24s; }
+
+    /* Hero */
+    .hero { padding: 84px 0 42px; text-align: center; position: relative; }
+    .hero-orb {
+      position: absolute; top: -60px; left: 50%; transform: translateX(-50%);
+      width: 900px; height: 460px; pointer-events: none; z-index: -1;
+      background:
+        radial-gradient(circle at 35% 45%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 55%),
+        radial-gradient(circle at 68% 40%, rgba(79, 70, 229, 0.12), transparent 52%);
+      filter: blur(48px);
+      animation: orbFloat 10s ease-in-out infinite alternate;
+    }
+    @keyframes orbFloat {
+      from { transform: translateX(-50%) translateY(0) scale(1); }
+      to { transform: translateX(-48%) translateY(18px) scale(1.06); }
     }
     .eyebrow {
       display: inline-flex; align-items: center; gap: 8px;
@@ -97,210 +117,239 @@
       background: var(--accent-soft); color: var(--accent);
       font-size: 12.5px; font-weight: 600; margin-bottom: 22px;
     }
-    .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    .eyebrow .pulse {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+      animation: pulseDot 2s infinite;
+    }
+    @keyframes pulseDot {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+      70% { box-shadow: 0 0 0 9px transparent; }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
     .hero h1 {
-      font-size: clamp(36px, 5.4vw, 64px);
-      font-weight: 800; line-height: 1.12; letter-spacing: -0.03em;
-      max-width: 820px; margin: 0 auto 20px;
+      font-size: clamp(38px, 5.6vw, 66px); font-weight: 800; line-height: 1.1;
+      letter-spacing: -0.032em; max-width: 860px; margin: 0 auto 20px;
     }
     .hero h1 .grad {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       -webkit-background-clip: text; background-clip: text; color: transparent;
     }
     .hero-sub {
-      font-size: clamp(15.5px, 1.5vw, 18.5px); color: var(--ink-2);
-      max-width: 650px; margin: 0 auto 32px; line-height: 1.7;
+      font-size: clamp(15.5px, 1.45vw, 18.5px); color: var(--ink-2);
+      max-width: 660px; margin: 0 auto 32px; line-height: 1.72;
     }
     .hero-ctas { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
     .btn {
-      height: 46px; padding: 0 24px; border-radius: 999px;
+      height: 48px; padding: 0 26px; border-radius: 999px;
       font-size: 15px; font-weight: 600; cursor: pointer;
       display: inline-flex; align-items: center; gap: 8px;
       border: 1px solid var(--hairline); background: var(--bg-elev); color: var(--ink);
-      transition: transform 0.16s, box-shadow 0.16s, opacity 0.16s;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s;
     }
     .btn.primary {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       color: #fff; border-color: transparent;
-      box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 34%, transparent);
+      box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 34%, transparent);
     }
     .btn:hover { transform: translateY(-2px); }
     .hero-meta { font-size: 12.5px; color: var(--ink-3); }
 
-    /* Interactive App Window Mockup */
-    .showcase-wrap { margin-top: 52px; }
-    .showcase-tabs {
-      display: inline-flex; gap: 6px; padding: 5px; border-radius: 999px;
-      background: var(--bg-muted); border: 1px solid var(--hairline); margin-bottom: 22px;
+    /* Dual-Track Flowing Marquee (inspired by CoCo Music cover flow) */
+    .flow-section {
+      padding: 34px 0 26px; overflow: hidden; position: relative;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+      mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
     }
-    .sc-tab {
-      border: none; background: transparent; color: var(--ink-2);
-      font-size: 13px; font-weight: 600; padding: 7px 16px; border-radius: 999px; cursor: pointer;
-      transition: all 0.18s;
+    .flow-track {
+      display: flex; gap: 14px; width: max-content; margin-bottom: 14px;
+      animation: flowLeft 34s linear infinite;
     }
-    .sc-tab.active { background: var(--bg-elev); color: var(--ink); box-shadow: var(--shadow-sm); }
-
-    .mac-window {
-      border-radius: 20px; overflow: hidden;
-      border: 1px solid rgba(255,255,255,0.14);
-      box-shadow: var(--shadow-lg);
-      background: #14151a; color: #fff;
-      text-align: left; position: relative;
-      min-height: 450px;
+    .flow-track.rev { animation: flowRight 38s linear infinite; margin-bottom: 0; }
+    .flow-section:hover .flow-track { animation-play-state: paused; }
+    @keyframes flowLeft { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+    @keyframes flowRight { from { transform: translateX(-50%); } to { transform: translateX(0); } }
+    .flow-chip {
+      display: flex; align-items: center; gap: 11px;
+      padding: 10px 18px 10px 12px; border-radius: 16px;
+      background: var(--bg-elev); border: 1px solid var(--hairline);
+      box-shadow: var(--shadow-sm); white-space: nowrap;
     }
-    .mac-bar {
-      height: 38px; padding: 0 16px;
-      display: flex; align-items: center; gap: 8px;
-      background: rgba(255,255,255,0.04); border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .tl { width: 11px; height: 11px; border-radius: 50%; }
-    .tl.r { background: #ff5f56; } .tl.y { background: #ffbd2e; } .tl.g { background: #27c93f; }
-    .mac-title { margin: 0 auto; font-size: 12px; color: rgba(255,255,255,0.52); font-weight: 500; padding-right: 40px; }
-
-    /* Mockup Panels */
-    .sc-panel { display: none; min-height: 412px; }
-    .sc-panel.active { display: grid; }
-
-    /* Panel 1: Immersive Now Playing + Live KTV Lyrics */
-    .sc-np {
-      grid-template-columns: 340px 1fr; align-items: center; gap: 36px; padding: 34px 44px;
-      background: radial-gradient(circle at 22% 35%, rgba(217,69,44,0.34), transparent 55%),
-                  radial-gradient(circle at 80% 70%, rgba(56,120,220,0.28), transparent 55%),
-                  #14151a;
-    }
-    .demo-turntable { position: relative; width: 248px; height: 248px; margin: 0 auto; }
-    .demo-vinyl {
-      width: 230px; height: 230px; border-radius: 50%;
-      background: radial-gradient(circle, #252528 0%, #09090b 48%, #1c1c20 70%, #070709 100%);
-      border: 1px solid rgba(255,255,255,0.12);
+    .flow-dot {
+      width: 34px; height: 34px; border-radius: 10px;
       display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 20px 50px rgba(0,0,0,0.55);
-      animation: spin 16s linear infinite;
+      color: #fff; font-weight: 800; font-size: 14px; flex-shrink: 0;
     }
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    .demo-art {
-      width: 132px; height: 132px; border-radius: 50%;
-      background: linear-gradient(135deg, #f97316, #d9452c 48%, #4f46e5);
-      border: 4px solid rgba(0,0,0,0.72);
-      display: flex; align-items: center; justify-content: center;
-      font-size: 34px; font-weight: 800; color: rgba(255,255,255,0.92);
-    }
-    .demo-arm {
-      position: absolute; top: -6px; right: 10px; width: 10px; height: 122px; border-radius: 5px;
-      background: linear-gradient(180deg, #f0f0f0, #888, #ddd);
-      transform-origin: 50% 8px; transform: rotate(12deg);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-    }
-    .demo-lyrics { text-align: center; display: flex; flex-direction: column; gap: 15px; }
-    .dl-head { font-size: 22px; font-weight: 700; }
-    .dl-sub { font-size: 13px; color: rgba(255,255,255,0.6); margin-top: -10px; margin-bottom: 8px; }
-    .dl-line { font-size: 18px; color: rgba(255,255,255,0.32); font-weight: 600; transition: all 0.35s; }
-    .dl-line.near { color: rgba(255,255,255,0.52); }
-    .dl-line.active {
-      font-size: 25px; font-weight: 700;
-      background: linear-gradient(90deg, #ffffff 0%, #ffffff var(--p, 40%), rgba(255,255,255,0.34) calc(var(--p, 40%) + 4%), rgba(255,255,255,0.34) 100%);
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-    }
-    .dl-badge {
-      display: inline-flex; align-items: center; gap: 6px; margin: 10px auto 0;
-      font-size: 11.5px; padding: 4px 12px; border-radius: 999px;
-      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.14); color: rgba(255,255,255,0.85);
-    }
+    .flow-chip strong { font-size: 13.5px; display: block; line-height: 1.25; }
+    .flow-chip span { font-size: 11.5px; color: var(--ink-2); }
 
-    /* Panel 2: Mood Radio */
-    .sc-mood { grid-template-columns: 1fr; padding: 28px 34px; gap: 18px; background: #16171d; }
-    .sc-mood-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .sc-mc {
-      padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.08);
-    }
-    .sc-mc.on { background: linear-gradient(135deg, #f28c2e, #d9452c); border-color: transparent; }
-    .sc-mc-t { font-size: 14px; font-weight: 700; }
-    .sc-mc-s { font-size: 11.5px; opacity: 0.78; margin-top: 3px; }
-    .sc-tracks { display: flex; flex-direction: column; gap: 8px; }
-    .sc-tr {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 14px; border-radius: 11px; background: rgba(255,255,255,0.05);
-      font-size: 13.5px;
-    }
-    .sc-tr .tag { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: rgba(255,255,255,0.12); }
-
-    /* Panel 3: Multi-platform & Bilibili Multi-P */
-    .sc-bili { grid-template-columns: 1fr 1fr; gap: 22px; padding: 30px 34px; background: #15161c; align-items: center; }
-    .sc-box {
-      padding: 20px; border-radius: 16px; background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.1);
-    }
-    .sc-box h4 { font-size: 15px; margin-bottom: 10px; }
-    .sc-box p { font-size: 13px; color: rgba(255,255,255,0.68); margin-bottom: 12px; }
-    .sc-mini-row {
-      display: flex; justify-content: space-between; font-size: 12.5px;
-      padding: 7px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); margin-top: 6px;
-    }
-
-    /* Section Commons */
-    section { padding: 76px 0; }
-    .sec-head { text-align: center; max-width: 680px; margin: 0 auto 44px; }
-    .sec-kicker { font-size: 12.5px; font-weight: 700; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 10px; }
-    .sec-head h2 { font-size: clamp(26px, 3.4vw, 40px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; margin-bottom: 12px; }
+    /* Interactive Pillars (3 Big Animated Story Sections) */
+    section { padding: 84px 0; }
+    .sec-head { text-align: center; max-width: 680px; margin: 0 auto 48px; }
+    .sec-kicker { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 10px; }
+    .sec-head h2 { font-size: clamp(28px, 3.6vw, 44px); font-weight: 800; letter-spacing: -0.028em; line-height: 1.18; margin-bottom: 12px; }
     .sec-head p { font-size: 15.5px; color: var(--ink-2); }
 
-    /* Platforms Strip */
-    .platforms-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(142px, 1fr)); gap: 12px;
+    .pillar {
+      display: grid; grid-template-columns: 1fr 1.12fr; gap: 48px; align-items: center;
+      margin-bottom: 92px;
     }
-    .plat-card {
-      background: var(--bg-elev); border: 1px solid var(--hairline);
-      border-radius: 16px; padding: 18px 14px; text-align: center;
-      box-shadow: var(--shadow-sm); transition: transform 0.16s, border-color 0.16s;
+    .pillar.flip { grid-template-columns: 1.12fr 1fr; }
+    .pillar.flip .pillar-copy { order: 2; }
+    .pillar:last-child { margin-bottom: 0; }
+    .pillar-num {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12px; font-weight: 700; color: var(--accent);
+      background: var(--accent-soft); padding: 4px 12px; border-radius: 999px; margin-bottom: 14px;
     }
-    .plat-card:hover { transform: translateY(-3px); border-color: var(--accent); }
-    .plat-ico {
-      width: 42px; height: 42px; border-radius: 12px; margin: 0 auto 10px;
-      display: flex; align-items: center; justify-content: center;
-      color: #fff; font-weight: 800; font-size: 17px;
+    .pillar-copy h3 { font-size: clamp(24px, 2.8vw, 34px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.22; margin-bottom: 14px; }
+    .pillar-copy p { font-size: 15px; color: var(--ink-2); line-height: 1.75; margin-bottom: 18px; }
+    .pillar-bullets { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+    .pillar-bullets li { font-size: 14px; color: var(--ink); display: flex; align-items: center; gap: 9px; }
+    .pillar-bullets li::before {
+      content: "✓"; width: 20px; height: 20px; border-radius: 50%;
+      background: var(--accent-soft); color: var(--accent);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; flex-shrink: 0;
     }
-    .plat-card h3 { font-size: 14.5px; font-weight: 700; }
-    .plat-card span { display: block; font-size: 11.5px; color: var(--ink-2); margin-top: 3px; }
 
-    /* Bento Features */
-    .bento {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px;
+    /* Animated Demo Stage Cards */
+    .stage-card {
+      background: #14151b; color: #fff; border-radius: 24px;
+      border: 1px solid rgba(255,255,255,0.10);
+      padding: 26px; box-shadow: var(--shadow-lg);
+      position: relative; overflow: hidden;
     }
-    .bento-card {
+    .stage-card::before {
+      content: ""; position: absolute; inset: -40%;
+      background: radial-gradient(circle at 80% 20%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 48%);
+      pointer-events: none;
+    }
+    .stage-top {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: rgba(255,255,255,0.58); margin-bottom: 18px; position: relative;
+    }
+    .stage-action {
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08);
+      color: #fff; font-size: 11.5px; font-weight: 600; padding: 4px 12px; border-radius: 999px;
+      cursor: pointer; transition: background 0.15s;
+    }
+    .stage-action:hover { background: rgba(255,255,255,0.18); }
+
+    /* Demo 1: Auto Fallback Switcher */
+    .fb-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 16px; border-radius: 14px; margin-bottom: 10px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.07);
+      transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1); position: relative;
+    }
+    .fb-row.warn { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.10); }
+    .fb-row.skip { opacity: 0.42; transform: scale(0.98); }
+    .fb-row.win {
+      border-color: rgba(34, 197, 94, 0.65); background: rgba(34, 197, 94, 0.14);
+      transform: scale(1.02); box-shadow: 0 10px 30px rgba(34, 197, 94, 0.16);
+    }
+    .fb-left { display: flex; align-items: center; gap: 11px; }
+    .fb-badge { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; }
+    .fb-t { font-size: 13.5px; font-weight: 600; }
+    .fb-s { font-size: 11.5px; color: rgba(255,255,255,0.58); }
+    .fb-tag { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+    .fb-row.warn .fb-tag { background: rgba(245, 158, 11, 0.25); color: #fbbf24; }
+    .fb-row.win .fb-tag { background: rgba(34, 197, 94, 0.25); color: #4ade80; }
+    .fb-status {
+      margin-top: 12px; font-size: 12.5px; color: rgba(255,255,255,0.78);
+      display: flex; align-items: center; gap: 8px; min-height: 22px;
+    }
+
+    /* Demo 2: Bilibili Multi-P Expand + Lyric Calibration */
+    .bili-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 13px 15px; border-radius: 14px; background: rgba(250, 112, 153, 0.14);
+      border: 1px solid rgba(250, 112, 153, 0.35); margin-bottom: 12px;
+    }
+    .bili-parts { display: flex; flex-direction: column; gap: 7px; overflow: hidden; transition: max-height 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+    .bili-part {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; border-radius: 11px; background: rgba(255,255,255,0.055);
+      font-size: 13px; transform: translateX(0); opacity: 1;
+      transition: all 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .bili-part.collapsed { opacity: 0; transform: translateY(-12px); }
+    .bili-part.active { background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18); }
+    .bili-cal {
+      margin-top: 14px; padding: 12px 14px; border-radius: 13px;
+      background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .bili-cal-btns { display: flex; gap: 6px; }
+    .bili-cal-btns button {
+      border: none; border-radius: 8px; padding: 5px 10px; font-size: 11.5px; font-weight: 600;
+      background: rgba(255,255,255,0.14); color: #fff; cursor: pointer;
+    }
+    .bili-cal-btns button:hover { background: var(--accent); }
+
+    /* Demo 3: Lightweight Metrics Dashboard */
+    .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; position: relative; }
+    .metric-tile {
+      padding: 20px 18px; border-radius: 16px;
+      background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.09);
+    }
+    .metric-val {
+      font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1;
+      background: linear-gradient(135deg, #fff, rgba(255,255,255,0.72));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .metric-val .unit { font-size: 15px; font-weight: 600; margin-left: 2px; color: var(--accent-2); -webkit-text-fill-color: var(--accent-2); }
+    .metric-label { font-size: 12.5px; color: rgba(255,255,255,0.62); margin-top: 6px; }
+    .fps-bar-wrap {
+      grid-column: 1 / -1; padding: 14px 16px; border-radius: 14px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+    }
+    .fps-bars { display: flex; align-items: flex-end; gap: 4px; height: 34px; margin-top: 8px; }
+    .fps-bars span {
+      flex: 1; border-radius: 3px; background: linear-gradient(180deg, var(--accent-2), var(--accent));
+      animation: eqWave 1.4s ease-in-out infinite alternate;
+    }
+    @keyframes eqWave { from { height: 32%; opacity: 0.55; } to { height: 100%; opacity: 1; } }
+
+    /* More Highlights Bento with Mouse Spotlight */
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .spot-card {
+      position: relative; overflow: hidden;
       background: var(--bg-elev); border: 1px solid var(--hairline);
-      border-radius: var(--radius); padding: 28px 26px;
+      border-radius: var(--radius); padding: 26px 24px;
       box-shadow: var(--shadow-sm);
-      display: flex; flex-direction: column; gap: 10px;
-      transition: transform 0.18s, border-color 0.18s;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s;
     }
-    .bento-card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline)); }
-    .bento-ico {
-      width: 44px; height: 44px; border-radius: 13px;
+    .spot-card::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+      background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 13%, transparent), transparent 65%);
+      transition: opacity 0.25s;
+    }
+    .spot-card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--accent) 38%, var(--hairline)); }
+    .spot-card:hover::after { opacity: 1; }
+    .spot-ico {
+      width: 42px; height: 42px; border-radius: 12px;
       background: var(--accent-soft); color: var(--accent);
       display: flex; align-items: center; justify-content: center;
-      font-size: 20px; margin-bottom: 4px;
+      font-size: 19px; margin-bottom: 14px;
     }
-    .bento-card h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
-    .bento-card p { font-size: 14px; color: var(--ink-2); line-height: 1.65; }
+    .spot-card h3 { font-size: 17.5px; font-weight: 700; margin-bottom: 8px; }
+    .spot-card p { font-size: 13.8px; color: var(--ink-2); line-height: 1.65; }
 
-    /* Download Cards */
+    /* Download Section */
     .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
     .dl-card {
-      background: var(--bg-elev); border: 1px solid var(--hairline);
-      border-radius: var(--radius); padding: 28px 24px;
-      box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 12px;
+      display: flex; flex-direction: column; gap: 12px;
     }
-    .dl-card.featured { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
     .dl-os { font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
-    .dl-ver { font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 2px 9px; border-radius: 999px; }
+    .dl-ver { font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 10px; border-radius: 999px; }
     .dl-desc { font-size: 13.5px; color: var(--ink-2); flex: 1; }
     .dl-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
     .dl-btn {
-      height: 40px; padding: 0 16px; border-radius: 11px; font-size: 13.5px; font-weight: 600;
+      height: 42px; padding: 0 16px; border-radius: 12px; font-size: 13.5px; font-weight: 600;
       display: flex; align-items: center; justify-content: space-between;
       border: 1px solid var(--hairline); background: var(--bg-muted); color: var(--ink);
-      transition: background 0.14s, transform 0.12s;
+      transition: transform 0.14s, opacity 0.14s;
     }
     .dl-btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
     .dl-btn:hover { transform: translateY(-1px); opacity: 0.94; }
@@ -310,7 +359,6 @@
       overflow-x: auto; white-space: nowrap;
     }
 
-    /* Footer */
     footer {
       border-top: 1px solid var(--hairline); padding: 36px 0 48px;
       font-size: 13px; color: var(--ink-3);
@@ -320,14 +368,16 @@
     .foot-links a:hover { color: var(--ink); }
 
     @media (max-width: 900px) {
-      .bento, .dl-grid, .sc-np, .sc-bili { grid-template-columns: 1fr; }
-      .sc-mood-cards { grid-template-columns: 1fr; }
+      .pillar, .pillar.flip, .bento, .dl-grid { grid-template-columns: 1fr; }
+      .pillar.flip .pillar-copy { order: 0; }
       .nav-links { display: none; }
     }
   </style>
 </head>
 <body>
-  <!-- Sticky Navbar -->
+  <div id="scroll-progress" class="scroll-progress"></div>
+
+  <!-- Navbar -->
   <header class="nav-wrap">
     <nav class="container nav">
       <a class="brand" href="#">
@@ -335,8 +385,8 @@
         <span>声屿</span><span class="brand-en">SoundHarbor</span>
       </a>
       <div class="nav-links">
-        <a href="#platforms">七大平台</a>
-        <a href="#features">核心特性</a>
+        <a href="#pillars">三大王牌</a>
+        <a href="#more">更多体验</a>
         <a href="#download">立即下载</a>
       </div>
       <div class="nav-right">
@@ -351,84 +401,166 @@
     </nav>
   </header>
 
-  <!-- Hero Section -->
+  <!-- Hero -->
   <section class="hero">
-    <div class="hero-glow"></div>
+    <div class="hero-orb"></div>
     <div class="container">
-      <div class="eyebrow">
-        <span class="dot"></span>
+      <div class="eyebrow reveal in">
+        <span class="pulse"></span>
         <span id="hero-ver-badge">v1.0.7 现已发布 · 支持 macOS 与 Linux</span>
       </div>
-      <h1>七大音乐平台，<br /><span class="grad">归于一处静谧听歌台</span></h1>
-      <p class="hero-sub">
-        声屿（SoundHarbor）是一款开源的多平台桌面音乐管理与播放软件。按需接入网易云、QQ、华为、酷狗、酷我、B 站与 Apple Music，让跨平台换源、真逐字歌词与智能混音自然发生。
+      <h1 class="reveal in reveal-d1">一个轻量软件，<br /><span class="grad">管好你的全部音乐平台</span></h1>
+      <p class="hero-sub reveal in reveal-d2">
+        声屿（SoundHarbor）将网易云、QQ、华为、酷狗、酷我、B 站与 Apple Music 收纳于一体。遇到无版权自动换原唱、B 站百首分 P 合集一键拆播配歌词、纯在线流式不占硬盘——让听歌重新变得轻快。
       </p>
-      <div class="hero-ctas">
+      <div class="hero-ctas reveal in reveal-d3">
         <a id="hero-primary-dl" class="btn primary" href="#download">⬇ 下载声屿 SoundHarbor</a>
-        <a class="btn" href="https://github.com/PAOPAOovo/SoundHarbor" target="_blank" rel="noopener">查看开源代码</a>
+        <a class="btn" href="#pillars">看看它怎么工作 ↓</a>
       </div>
-      <div class="hero-meta">GPL-3.0 开源免费 · 零第三方中转服务器 · 零钥匙串密码弹窗 · 支持应用内一键更新</div>
+      <div class="hero-meta reveal in reveal-d3">GPL-3.0 开源免费 · 零第三方中转服务器 · 零钥匙串密码弹窗 · 按需纯净接入</div>
+    </div>
+  </section>
 
-      <!-- Interactive App Showcase -->
-      <div class="showcase-wrap">
-        <div class="showcase-tabs">
-          <button class="sc-tab active" data-sc="np">沉浸播放 · 真逐字歌词</button>
-          <button class="sc-tab" data-sc="mood">今日心情漫游</button>
-          <button class="sc-tab" data-sc="bili">跨平台换源 & B 站多 P</button>
+  <!-- Dual-Track Flowing Music Platform & Feature Marquee -->
+  <div class="flow-section">
+    <div class="flow-track" id="flow-1"></div>
+    <div class="flow-track rev" id="flow-2"></div>
+  </div>
+
+  <!-- 3 Core Selling Points with Live Interactive Animations -->
+  <section id="pillars">
+    <div class="container">
+      <div class="sec-head reveal">
+        <div class="sec-kicker">Core Advantages</div>
+        <h2>三大核心卖点，直击桌面听歌痛点</h2>
+        <p>不是把网页套个壳，而是真正替你解决版权割裂、B 站听歌难与资源臃肿。</p>
+      </div>
+
+      <!-- Pillar 1: Auto Cross-Platform Source Switching -->
+      <div class="pillar reveal">
+        <div class="pillar-copy">
+          <div class="pillar-num">卖点 01 · 多平台自动切换音源</div>
+          <h3>灰色无版权？<br />自动帮你顶上原唱母带</h3>
+          <p>同一张歌单里不再因为某平台版权过期而卡壳。只要你登录了多个平台，遇到试听限制或无版权歌曲时，声屿会自动检索其余平台的同名原唱并无缝接管播放。</p>
+          <ul class="pillar-bullets">
+            <li>严格校验原唱歌手与时长，自动拦截翻唱、DJ、Remix 与伴奏</li>
+            <li>华为 / 网易云 / QQ / 酷狗 / 酷我全链路互通，连播与混音均生效</li>
+            <li>按需纯净展示：只在「平台账号」里启用的平台才参与检索</li>
+          </ul>
         </div>
-
-        <div class="mac-window">
-          <div class="mac-bar">
-            <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
-            <span class="mac-title">声屿 · SoundHarbor</span>
+        <div class="stage-card">
+          <div class="stage-top">
+            <span>自动换源引擎 · 实时演示</span>
+            <button id="replay-fb" class="stage-action">↻ 再演示一次</button>
           </div>
-
-          <!-- Panel 1: KTV Lyrics -->
-          <div id="sc-np" class="sc-panel sc-np active">
-            <div class="demo-turntable">
-              <div class="demo-vinyl"><div class="demo-art">♪</div></div>
-              <div class="demo-arm"></div>
+          <div id="fb-1" class="fb-row">
+            <div class="fb-left">
+              <div class="fb-badge" style="background:#009c66">Q</div>
+              <div><div class="fb-t">晴天 · 周杰伦</div><div class="fb-s">QQ 音乐（当前无 VIP）</div></div>
             </div>
-            <div class="demo-lyrics">
-              <div class="dl-head">晴天</div>
-              <div class="dl-sub">周杰伦 · 叶惠美 · 无损音质</div>
-              <div class="dl-line">从前从前有个人爱你很久</div>
-              <div class="dl-line near">但偏偏风渐渐把距离吹得好远</div>
-              <div id="demo-ktv-line" class="dl-line active" style="--p:48%">但故事的最后你好像还是说了拜拜</div>
-              <div class="dl-line near">为你翘课的那一天</div>
-              <div class="dl-line">花落的那一天</div>
-              <div class="dl-badge">✦ 原生 120Hz YRC 逐字扫光 · 支持拖动跳句与 ±0.5s 校准</div>
+            <span class="fb-tag" id="fb-tag-1">请求播放</span>
+          </div>
+          <div id="fb-2" class="fb-row">
+            <div class="fb-left">
+              <div class="fb-badge" style="background:#e3383d">云</div>
+              <div><div class="fb-t">晴天 (DJ 翻唱版)</div><div class="fb-s">网易云音乐 · 非原唱</div></div>
+            </div>
+            <span class="fb-tag" id="fb-tag-2">候选检索</span>
+          </div>
+          <div id="fb-3" class="fb-row">
+            <div class="fb-left">
+              <div class="fb-badge" style="background:#c90d29">华</div>
+              <div><div class="fb-t">晴天 · 周杰伦（原唱母带）</div><div class="fb-s">华为音乐 · 4:29 · 无损</div></div>
+            </div>
+            <span class="fb-tag" id="fb-tag-3">待匹配</span>
+          </div>
+          <div id="fb-status" class="fb-status">正在检测当前曲目版权状态…</div>
+        </div>
+      </div>
+
+      <!-- Pillar 2: Bilibili Multi-P Expand + Lyric Match + Calibration -->
+      <div class="pillar flip reveal">
+        <div class="pillar-copy">
+          <div class="pillar-num">卖点 02 · B 站听歌神器</div>
+          <h3>百首分 P 合集自动拆播，<br />还能自动找歌词与校准时间</h3>
+          <p>在 B 站搜到 400 分钟 100P 的歌手合集？传统播放器只能播第一段还没歌词。声屿点击即自动展开全部分 P 进队列，自动洗掉 UP 主名与杂词精准匹配同步歌词。</p>
+          <ul class="pillar-bullets">
+            <li>多 P / 合集自动展开为独立曲目，每首显示真实歌名与单曲时长</li>
+            <li>智能剥离「【4K无损】/ P1 / MV」杂词，跨平台自动匹配原版歌词</li>
+            <li>B 站视频有片头？内置 ±0.5s / ±1.0s 歌词时间校准并按曲目永久记忆</li>
+            <li>支持「纯音频听歌」与「官方视频 MV」一键双模式切换</li>
+          </ul>
+        </div>
+        <div class="stage-card">
+          <div class="stage-top">
+            <span>B 站多 P 合集展开 & 歌词校准</span>
+            <button id="toggle-bili-demo" class="stage-action">展开 / 收起分 P</button>
+          </div>
+          <div class="bili-header">
+            <div>
+              <div style="font-size:13.5px;font-weight:700">【无损音质】周杰伦歌曲精选 100 首</div>
+              <div style="font-size:11.5px;color:rgba(255,255,255,0.68)">UP 主：无损音乐合集 · 总时长 419:02</div>
+            </div>
+            <span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#fa7099;color:#fff">100 P</span>
+          </div>
+          <div id="bili-parts" class="bili-parts">
+            <div class="bili-part active"><span>P1 晴天 <small style="color:#4ade80;margin-left:6px">● 已自动匹配原版歌词</small></span><span>4:29</span></div>
+            <div class="bili-part"><span>P2 七里香 <small style="color:rgba(255,255,255,0.5);margin-left:6px">自动清洗标题匹配</small></span><span>4:59</span></div>
+            <div class="bili-part"><span>P3 稻香 <small style="color:rgba(255,255,255,0.5);margin-left:6px">队列自动连播</small></span><span>3:43</span></div>
+          </div>
+          <div class="bili-cal">
+            <div style="font-size:12px;color:rgba(255,255,255,0.78)">
+              歌词时间偏移：<strong id="demo-cal-val" style="color:var(--accent-2)">-1.0s</strong>
+            </div>
+            <div class="bili-cal-btns">
+              <button data-cal="-0.5">延后 0.5s</button>
+              <button data-cal="0.5">提前 0.5s</button>
+              <button data-cal="0">重置</button>
             </div>
           </div>
+        </div>
+      </div>
 
-          <!-- Panel 2: Mood Radio -->
-          <div id="sc-mood" class="sc-panel sc-mood">
-            <div class="sc-mood-cards">
-              <div class="sc-mc on"><div class="sc-mc-t">☀ 元气开心</div><div class="sc-mc-s">明朗轻快 · 甜味律动</div></div>
-              <div class="sc-mc"><div class="sc-mc-t">☾ 深夜 emo</div><div class="sc-mc-s">温柔治愈 · 情绪共鸣</div></div>
-              <div class="sc-mc"><div class="sc-mc-t">⚡ 高燃提神</div><div class="sc-mc-s">热血节拍 · 满血复活</div></div>
-            </div>
-            <div class="sc-tracks">
-              <div class="sc-tr"><span>结合你的本地听歌品味（周杰伦 · 张杰 · 陈奕迅）+ 今日心情 1 秒生成 28 首</span><span class="tag">60% 口味 + 40% 惊喜</span></div>
-              <div class="sc-tr"><span>01 · 稻香 — 周杰伦</span><span class="tag">华为音乐 · 无损</span></div>
-              <div class="sc-tr"><span>02 · 孤勇者 — 陈奕迅</span><span class="tag">网易云 · YRC 逐字</span></div>
-              <div class="sc-tr"><span>03 · 天下 — 张杰</span><span class="tag">QQ 音乐 · 极高</span></div>
-            </div>
+      <!-- Pillar 3: Lightweight & Low Footprint -->
+      <div class="pillar reveal">
+        <div class="pillar-copy">
+          <div class="pillar-num">卖点 03 · 极致轻量低占用</div>
+          <h3>不吃内存、不占硬盘、<br />120Hz 丝滑滚动不掉帧</h3>
+          <p>macOS 端采用纯原生 SwiftUI + AppKit + AVFoundation 架构，彻底隔离播放时钟与列表重绘；在线流式播放绝不把歌曲偷偷存满你的硬盘。</p>
+          <ul class="pillar-bullets">
+            <li>播放进度独立时钟驱动，听歌时歌曲列表 0 次无效重绘</li>
+            <li>封面图 `NSCache` 内存缓存 + 后台缩略图下采样，快速翻列表不卡顿</li>
+            <li>封面磁盘缓存 80 MB 硬上限 + 设置页一键清理，会话 0600 存储零密码弹窗</li>
+          </ul>
+        </div>
+        <div class="stage-card">
+          <div class="stage-top">
+            <span>轻量架构指标 · 实测设计目标</span>
+            <span style="color:#4ade80;font-weight:600">● 原生低功耗</span>
           </div>
-
-          <!-- Panel 3: Cross-platform + Bilibili -->
-          <div id="sc-bili" class="sc-panel sc-bili">
-            <div class="sc-box">
-              <h4>跨平台原唱严选换源</h4>
-              <p>某平台无版权或仅限试听时，自动在其余已登录平台中检索原唱母带并无缝接管，自动过滤翻唱、DJ、Remix 与错配艺人。</p>
-              <div class="sc-mini-row"><span>原曲目：QQ 音乐（仅试听）</span><span style="color:#f59e0b">自动拦截</span></div>
-              <div class="sc-mini-row"><span>已切换：华为音乐（原唱母带）</span><span style="color:#22c55e">无缝连播</span></div>
+          <div class="metrics-grid">
+            <div class="metric-tile">
+              <div class="metric-val"><span class="count-up" data-to="7">0</span><span class="unit">大平台</span></div>
+              <div class="metric-label">一个窗口统一管理，告别多开</div>
             </div>
-            <div class="sc-box">
-              <h4>B 站多 P 合集自动展开 + 歌词校准</h4>
-              <p>419 分钟 100P 合集点击即自动展开为 100 首独立曲目进入队列，自动洗标题匹配官方逐字歌词，并支持按曲目记忆时间偏移。</p>
-              <div class="sc-mini-row"><span>P1 晴天（自动匹配 YRC 歌词）</span><span>4:29</span></div>
-              <div class="sc-mini-row"><span>P2 七里香（时间校准 -1.0s）</span><span>4:59</span></div>
+            <div class="metric-tile">
+              <div class="metric-val"><span class="count-up" data-to="80">0</span><span class="unit">MB 封顶</span></div>
+              <div class="metric-label">纯流式播放，封面缓存可控可清</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-val"><span class="count-up" data-to="0">0</span><span class="unit">次弹窗</span></div>
+              <div class="metric-label">告别 macOS 钥匙串反复索要密码</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-val"><span class="count-up" data-to="120">0</span><span class="unit">Hz 丝滑</span></div>
+              <div class="metric-label">原生 AppKit 歌词与歌单滚动引擎</div>
+            </div>
+            <div class="fps-bar-wrap">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;color:rgba(255,255,255,0.65)">
+                <span>本地 vDSP 智能混音 & 播放时钟隔离</span>
+                <span>0% 列表重绘干扰</span>
+              </div>
+              <div class="fps-bars" id="fps-bars"></div>
             </div>
           </div>
         </div>
@@ -436,81 +568,61 @@
     </div>
   </section>
 
-  <!-- 7 Platforms -->
-  <section id="platforms">
+  <!-- More Highlights Bento (with Mouse Spotlight) -->
+  <section id="more">
     <div class="container">
-      <div class="sec-head">
-        <div class="sec-kicker">All-in-One Platforms</div>
-        <h2>七大平台，按需纯净接入</h2>
-        <p>只在「平台账号」中登录或启用的平台才会出现在界面里；不强迫绑定，不杂乱打扰。</p>
-      </div>
-      <div class="platforms-grid">
-        <div class="plat-card"><div class="plat-ico" style="background:#e3383d">云</div><h3>网易云音乐</h3><span>YRC 逐字 · 日推 · 年报同步</span></div>
-        <div class="plat-card"><div class="plat-ico" style="background:#009c66">Q</div><h3>QQ 音乐</h3><span>全网歌单 · 艺人 · 版权兜底</span></div>
-        <div class="plat-card"><div class="plat-ico" style="background:#c90d29">华</div><h3>华为音乐</h3><span>32 MB 超大歌单 · 完整播放</span></div>
-        <div class="plat-card"><div class="plat-ico" style="background:#127df5">K</div><h3>酷狗音乐</h3><span>扫码登录 · 日推与自建歌单</span></div>
-        <div class="plat-card"><div class="plat-ico" style="background:#eda60d">我</div><h3>酷我音乐</h3><span>免扫码一键启用 · 无损曲库</span></div>
-        <div class="plat-card"><div class="plat-ico" style="background:#fa7099">B</div><h3>哔哩哔哩</h3><span>多 P 合集展开 · 音视频双模式</span></div>
-        <div class="plat-card"><div class="plat-ico" style="background:#fa2d48"></div><h3>Apple Music</h3><span>内置官方网页 · 免折腾即用</span></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Bento Selling Points -->
-  <section id="features">
-    <div class="container">
-      <div class="sec-head">
-        <div class="sec-kicker">Crafted for Listening</div>
-        <h2>为听歌体验打磨的每一个细节</h2>
-        <p>没有多余社交信息流与广告弹窗，每一处架构都服务于流畅、精准与沉浸。</p>
+      <div class="sec-head reveal">
+        <div class="sec-kicker">More Thoughtful Details</div>
+        <h2>还有这些顺手又克制的好功能</h2>
+        <p>没有社交信息流与开屏广告，每个功能都只为让听歌更舒服。</p>
       </div>
       <div class="bento">
-        <div class="bento-card">
-          <div class="bento-ico">✦</div>
-          <h3>120Hz 真逐字 KTV 歌词</h3>
-          <p>原生 AppKit 硬件加速歌词滚动引擎，接入网易云官方 YRC 逐字时间戳 60fps 扫光跟唱，支持鼠标拖动定位跳句、±0.5s 时间校准与手动搜词匹配。</p>
-        </div>
-        <div class="bento-card">
-          <div class="bento-ico">∞</div>
-          <h3>低功耗本地智能混音</h3>
-          <p>A/B 双播放器预缓冲 + Apple Accelerate (vDSP) 本地毫秒级声学分析，自动跳过片头/片尾静音并动态计算等功率交叉淡化，连播如黑胶现场般顺滑。</p>
-        </div>
-        <div class="bento-card">
-          <div class="bento-ico">✧</div>
+        <div class="spot-card reveal">
+          <div class="spot-ico">✧</div>
           <h3>今日心情漫游电台</h3>
-          <p>纯本地分析你的喜欢与常听品味，结合 6 大心情卡片或随手写下的一句话，1 秒跨平台混排生成 28 首专属心情歌单，支持一键连播与存为歌单。</p>
+          <p>纯本地提炼你的喜欢与常听品味，选一个心情卡片或随手写一句话，1 秒跨平台混排生成 28 首专属歌单，支持一键连播与存为自建歌单。</p>
         </div>
-        <div class="bento-card">
-          <div class="bento-ico">⇄</div>
-          <h3>原唱严选跨平台换源</h3>
-          <p>遇到无版权或仅限试听的灰色歌曲，自动在其余已登录平台严选匹配原唱母带无缝接管，智能过滤翻唱、DJ 与 Remix。</p>
+        <div class="spot-card reveal reveal-d1">
+          <div class="spot-ico">∞</div>
+          <h3>低功耗本地智能混音</h3>
+          <p>A/B 双播放器预缓冲 + 本地毫秒级声学分析，自动跳过片头片尾静音并做等功率交叉淡化，切歌顺滑自然且不占 CPU。</p>
         </div>
-        <div class="bento-card">
-          <div class="bento-ico">词</div>
-          <h3>状态栏歌词 & 桌面歌词</h3>
-          <p>macOS 顶部菜单栏原生实时滚动歌词与播控下拉菜单；Linux 提供系统托盘播控与可拖动透明置顶桌面歌词条，工作摸鱼两不误。</p>
+        <div class="spot-card reveal reveal-d2">
+          <div class="spot-ico">词</div>
+          <h3>状态栏歌词 & 沉浸黑胶页</h3>
+          <p>macOS 顶部状态栏实时歌词、Linux 可拖动透明桌面歌词条；沉浸播放页支持自适应全屏黑胶唱盘、原生拖动跳句与真逐字歌词。</p>
         </div>
-        <div class="bento-card">
-          <div class="bento-ico">🔒</div>
-          <h3>零密码弹窗 & 可控缓存</h3>
-          <p>会话采用严格 0600 私有文件本地隔离存储，彻底告别 Mac 钥匙串反复索要密码；纯在线流式不占硬盘，封面缓存 80 MB 封顶且支持一键清理。</p>
+        <div class="spot-card reveal">
+          <div class="spot-ico">↻</div>
+          <h3>听歌记录回传年报</h3>
+          <p>可选开启「同步听歌记录」，播放满 30 秒自动上报回网易云与华为音乐，持续滋养平台每日推荐与年度听歌报告。</p>
+        </div>
+        <div class="spot-card reveal reveal-d1">
+          <div class="spot-ico">华</div>
+          <h3>32 MB 超大歌单直连</h3>
+          <p>内置定制版华为音乐独立进程组件，彻底放开 2 MB 限制至 32 MB，几百上千首的超大歌单也能完整秒开。</p>
+        </div>
+        <div class="spot-card reveal reveal-d2">
+          <div class="spot-ico">⬆</div>
+          <h3>应用内一键自动更新</h3>
+          <p>内置国内加速镜像自动切换与实时网速显示，发现新版本点击即可在应用内完成下载、替换与 2 秒单实例重启。</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Download Section -->
+  <!-- Download -->
   <section id="download">
     <div class="container">
-      <div class="sec-head">
+      <div class="sec-head reveal">
         <div class="sec-kicker">Download</div>
         <h2>选择你的系统，即刻开听</h2>
-        <p id="dl-release-note">自动同步 GitHub Releases 最新版本，完全开源免费。</p>
+        <p>实时同步 GitHub Releases 最新版本，开源免费，开箱即用。</p>
       </div>
       <div class="dl-grid">
-        <div class="dl-card featured">
+        <div class="spot-card dl-card reveal">
           <div class="dl-os"> macOS <span class="dl-ver" id="ver-mac">v1.0.7</span></div>
-          <div class="dl-desc">Apple Silicon（M1 / M2 / M3 / M4）原生 SwiftUI + AppKit 构建，需 macOS 14.0 及以上，支持应用内一键自动更新。</div>
+          <div class="dl-desc">Apple Silicon（M1 / M2 / M3 / M4）原生 SwiftUI + AppKit 构建，需 macOS 14.0+，支持应用内一键更新。</div>
           <div class="dl-btns">
             <a id="dl-mac-dmg" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/latest">
               <span>下载 Apple Silicon (.dmg)</span><span>⬇</span>
@@ -519,7 +631,7 @@
           <div class="dl-cmd">首次打开若提示未公证：右键应用 → 打开</div>
         </div>
 
-        <div class="dl-card featured">
+        <div class="spot-card dl-card reveal reveal-d1">
           <div class="dl-os">🐧 Linux x86_64 <span class="dl-ver" id="ver-linux">v1.0.7</span></div>
           <div class="dl-desc">完整移植全部 7 大平台与核心特性，兼容 Ubuntu / Debian / CentOS / Rocky / Fedora / Arch。</div>
           <div class="dl-btns">
@@ -536,10 +648,10 @@
           <div class="dl-cmd">sudo dpkg -i SoundHarbor-1.0.7-amd64.deb</div>
         </div>
 
-        <div class="dl-card">
+        <div class="spot-card dl-card reveal reveal-d2">
           <div class="dl-os">📱 更多平台 <span class="dl-ver">敬请期待</span></div>
           <div class="dl-desc">
-            <strong>HarmonyOS NEXT（纯血鸿蒙原生 ArkTS 版）</strong>与 <strong>Windows 版</strong>正在打磨中，将延续声屿统一的多平台听歌体验与跨端设计语言。
+            <strong>HarmonyOS NEXT（纯血鸿蒙原生 ArkTS 版）</strong>与 <strong>Windows 版</strong>正在打磨中，将延续声屿统一的多平台听歌体验。
           </div>
           <div class="dl-btns">
             <a class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases" target="_blank" rel="noopener">
@@ -551,7 +663,6 @@
     </div>
   </section>
 
-  <!-- Footer -->
   <footer>
     <div class="container foot-inner">
       <div>声屿 SoundHarbor · 基于 GPL-3.0 开源 · 致谢 CoCo Music 与 Tinglan 开源社区</div>
@@ -564,7 +675,14 @@
   </footer>
 
   <script>
-    // Theme Switcher
+    // 1. Scroll progress bar
+    const progBar = document.getElementById('scroll-progress')
+    window.addEventListener('scroll', () => {
+      const h = document.documentElement.scrollHeight - window.innerHeight
+      progBar.style.width = h > 0 ? `${Math.min(100, (window.scrollY / h) * 100)}%` : '0%'
+    }, { passive: true })
+
+    // 2. Theme switcher
     const savedTheme = localStorage.getItem('sh-site-theme')
     if (savedTheme) applyTheme(savedTheme)
     function applyTheme(t) {
@@ -572,35 +690,128 @@
       localStorage.setItem('sh-site-theme', t)
       document.querySelectorAll('.theme-dot').forEach(d => d.classList.toggle('active', d.dataset.setTheme === t))
     }
-    document.querySelectorAll('.theme-dot').forEach(d => {
-      d.addEventListener('click', () => applyTheme(d.dataset.setTheme))
-    })
+    document.querySelectorAll('.theme-dot').forEach(d => d.addEventListener('click', () => applyTheme(d.dataset.setTheme)))
 
-    // Showcase Tabs
-    document.querySelectorAll('.sc-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.sc-tab').forEach(b => b.classList.remove('active'))
-        document.querySelectorAll('.sc-panel').forEach(p => p.classList.remove('active'))
-        btn.classList.add('active')
-        document.getElementById('sc-' + btn.dataset.sc).classList.add('active')
+    // 3. Dual-track flowing platform & capability marquee
+    const row1Items = [
+      { bg: '#e3383d', ch: '云', t: '网易云音乐', s: '日推 · 年报同步 · YRC 歌词' },
+      { bg: '#009c66', ch: 'Q', t: 'QQ 音乐', s: '全网歌单 · 版权兜底' },
+      { bg: '#c90d29', ch: '华', t: '华为音乐', s: '32 MB 超大歌单 · 完整播放' },
+      { bg: '#127df5', ch: 'K', t: '酷狗音乐', s: '扫码登录 · 完整曲库' },
+      { bg: '#eda60d', ch: '我', t: '酷我音乐', s: '免扫码启用 · 无损曲库' },
+      { bg: '#fa7099', ch: 'B', t: '哔哩哔哩', s: '多 P 自动拆播 · MV 双模式' },
+      { bg: '#fa2d48', ch: '', t: 'Apple Music', s: '内置官方网页 · 零成本启用' },
+    ]
+    const row2Items = [
+      { bg: '#d9452c', ch: '⇄', t: '原唱严选换源', s: '自动拦截翻唱与 DJ 版' },
+      { bg: '#5c6bdb', ch: '✧', t: '今日心情漫游', s: '本地品味 × 6 大心情场景' },
+      { bg: '#0d9468', ch: '∞', t: '本地智能混音', s: 'vDSP 声学分析 · 丝滑过渡' },
+      { bg: '#f28c2e', ch: '⏱', t: '歌词时间校准', s: '±0.5s 按曲目永久记忆' },
+      { bg: '#2e8feb', ch: '词', t: '状态栏 / 桌面歌词', s: 'macOS & Linux 双端适配' },
+      { bg: '#18181b', ch: '🔒', t: '零钥匙串弹窗', s: '0600 私有存储 · 80 MB 缓存封顶' },
+    ]
+    const makeChips = (items) => [...items, ...items].map(x => `
+      <div class="flow-chip">
+        <div class="flow-dot" style="background:${x.bg}">${x.ch}</div>
+        <div><strong>${x.t}</strong><span>${x.s}</span></div>
+      </div>`).join('')
+    document.getElementById('flow-1').innerHTML = makeChips(row1Items)
+    document.getElementById('flow-2').innerHTML = makeChips(row2Items)
+
+    // 4. Scroll Reveal + Count-Up Numbers
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return
+        entry.target.classList.add('in')
+        entry.target.querySelectorAll('.count-up').forEach(el => {
+          if (el.dataset.done) return
+          el.dataset.done = '1'
+          const to = Number(el.dataset.to)
+          if (to === 0) { el.textContent = '0'; return }
+          const start = performance.now()
+          const dur = 900
+          const step = (now) => {
+            const p = Math.min(1, (now - start) / dur)
+            const eased = 1 - Math.pow(1 - p, 3)
+            el.textContent = Math.round(to * eased)
+            if (p < 1) requestAnimationFrame(step)
+          }
+          requestAnimationFrame(step)
+        })
+      })
+    }, { threshold: 0.14 })
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el))
+
+    // 5. Mouse Spotlight on Cards
+    document.querySelectorAll('.spot-card').forEach(card => {
+      card.addEventListener('mousemove', (e) => {
+        const r = card.getBoundingClientRect()
+        card.style.setProperty('--mx', `${e.clientX - r.left}px`)
+        card.style.setProperty('--my', `${e.clientY - r.top}px`)
       })
     })
 
-    // Live KTV Karaoke Sweep Demo Animation
-    let kp = 0
-    const ktvEl = document.getElementById('demo-ktv-line')
-    function animateKtv() {
-      kp = (kp + 0.38) % 118
-      ktvEl.style.setProperty('--p', Math.min(100, kp).toFixed(1) + '%')
-      requestAnimationFrame(animateKtv)
-    }
-    requestAnimationFrame(animateKtv)
+    // 6. Demo 1: Auto Fallback Animation Loop
+    let fbTimers = []
+    function runFallbackDemo() {
+      fbTimers.forEach(clearTimeout)
+      fbTimers = []
+      const r1 = document.getElementById('fb-1'), r2 = document.getElementById('fb-2'), r3 = document.getElementById('fb-3')
+      const t1 = document.getElementById('fb-tag-1'), t2 = document.getElementById('fb-tag-2'), t3 = document.getElementById('fb-tag-3')
+      const st = document.getElementById('fb-status')
+      r1.className = 'fb-row'; r2.className = 'fb-row'; r3.className = 'fb-row'
+      t1.textContent = '请求播放'; t2.textContent = '等待检索'; t3.textContent = '等待检索'
+      st.textContent = '▶ 尝试播放 QQ 音乐《晴天》…'
 
-    // Auto-detect OS + Fetch latest GitHub Release assets dynamically
+      fbTimers.push(setTimeout(() => {
+        r1.className = 'fb-row warn'; t1.textContent = '仅试听 30s'
+        st.textContent = '⚡ 检测到试听限制，自动检索其余已登录平台原唱…'
+      }, 900))
+      fbTimers.push(setTimeout(() => {
+        r2.className = 'fb-row skip'; t2.textContent = '已过滤翻唱'
+        st.textContent = '🛡 严选校验拦截非原唱 / DJ 版本，继续锁定原版母带…'
+      }, 1900))
+      fbTimers.push(setTimeout(() => {
+        r3.className = 'fb-row win'; t3.textContent = '● 正在无缝播放'
+        st.textContent = '✓ 已自动切换至华为音乐原唱母带（4:29 · 无损），全程零打断'
+      }, 2900))
+    }
+    runFallbackDemo()
+    setInterval(runFallbackDemo, 7200)
+    document.getElementById('replay-fb').addEventListener('click', runFallbackDemo)
+
+    // 7. Demo 2: Bilibili Multi-P Expand & Calibration
+    let biliExpanded = true
+    document.getElementById('toggle-bili-demo').addEventListener('click', () => {
+      biliExpanded = !biliExpanded
+      const parts = document.querySelectorAll('#bili-parts .bili-part')
+      parts.forEach((p, idx) => {
+        setTimeout(() => p.classList.toggle('collapsed', !biliExpanded), idx * 70)
+      })
+    })
+    let demoCal = -1.0
+    const calEl = document.getElementById('demo-cal-val')
+    document.querySelectorAll('[data-cal]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = Number(btn.dataset.cal)
+        demoCal = d === 0 ? 0 : Math.round((demoCal + d) * 10) / 10
+        calEl.textContent = demoCal === 0 ? '0.0s（默认）' : `${demoCal > 0 ? '+' : ''}${demoCal.toFixed(1)}s`
+      })
+    })
+
+    // 8. Equalizer bars for Lightweight Stage
+    const eqWrap = document.getElementById('fps-bars')
+    for (let i = 0; i < 24; i++) {
+      const s = document.createElement('span')
+      s.style.animationDelay = `${(i * 0.08).toFixed(2)}s`
+      s.style.animationDuration = `${(0.9 + (i % 5) * 0.18).toFixed(2)}s`
+      eqWrap.appendChild(s)
+    }
+
+    // 9. Auto-detect OS + Sync latest GitHub Release links
     const isLinux = /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)
     const heroBtn = document.getElementById('hero-primary-dl')
-    if (isLinux) heroBtn.textContent = '⬇ 下载 Linux x86_64 版本'
-    else heroBtn.textContent = '⬇ 下载 macOS Apple Silicon 版本'
+    heroBtn.textContent = isLinux ? '⬇ 下载 Linux x86_64 版本' : '⬇ 下载 macOS Apple Silicon 版本'
 
     fetch('https://api.github.com/repos/PAOPAOovo/SoundHarbor/releases/latest')
       .then(r => r.ok ? r.json() : null)
@@ -612,18 +823,9 @@
         document.getElementById('ver-linux').textContent = tag
         const assets = rel.assets || []
         const find = (ext) => assets.find(a => a.name && a.name.endsWith(ext))?.browser_download_url
-        const dmg = find('.dmg')
-        const deb = find('.deb')
-        const appimg = find('.AppImage')
-        const tar = find('.tar.gz')
-        if (dmg) {
-          document.getElementById('dl-mac-dmg').href = dmg
-          if (!isLinux) heroBtn.href = dmg
-        }
-        if (deb) {
-          document.getElementById('dl-linux-deb').href = deb
-          if (isLinux) heroBtn.href = deb
-        }
+        const dmg = find('.dmg'), deb = find('.deb'), appimg = find('.AppImage'), tar = find('.tar.gz')
+        if (dmg) { document.getElementById('dl-mac-dmg').href = dmg; if (!isLinux) heroBtn.href = dmg }
+        if (deb) { document.getElementById('dl-linux-deb').href = deb; if (isLinux) heroBtn.href = deb }
         if (appimg) document.getElementById('dl-linux-appimage').href = appimg
         if (tar) document.getElementById('dl-linux-tar').href = tar
       })
