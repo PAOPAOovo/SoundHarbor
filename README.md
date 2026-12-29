@@ -2,12 +2,12 @@
 
 # SoundHarbor · 声屿
 
-**A native macOS multi-platform music manager & player**  
-将 **网易云音乐 · QQ 音乐 · 华为音乐 · 酷狗音乐 · 酷我音乐 · 哔哩哔哩 · Apple Music** 七大平台融于一个轻量的原生 SwiftUI 应用，统一管理曲库、跨平台无感换源与沉浸式听歌。
+**A multi-platform music manager & player for macOS & Linux**  
+将 **网易云音乐 · QQ 音乐 · 华为音乐 · 酷狗音乐 · 酷我音乐 · 哔哩哔哩 · Apple Music** 七大平台融于一个轻量的桌面客户端，统一管理曲库、跨平台无感换源与沉浸式听歌。
 
-![macOS](https://img.shields.io/badge/macOS-14.0%2B-black?logo=apple)
-![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-blue)
-![SwiftUI](https://img.shields.io/badge/SwiftUI-Native-orange?logo=swift)
+![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(arm64)-black?logo=apple)
+![Linux](https://img.shields.io/badge/Linux-x86__64%20(deb%20%7C%20AppImage)-FCC624?logo=linux&logoColor=black)
+![SwiftUI](https://img.shields.io/badge/macOS-Native%20SwiftUI-orange?logo=swift)
 ![License](https://img.shields.io/badge/License-GPL--3.0--only-green)
 
 </div>
@@ -23,7 +23,7 @@
 - **按需纯净展示**：只在「平台账号」中登录或启用的平台才会出现在侧栏、推荐和搜索结果中，未接入的平台零打扰。
 - **跨平台原唱严选换源**：遇到无版权或试听受限时，自动在已登录的其余平台中严选匹配原唱母带（自动拦截翻唱、DJ、Remix 与错配艺人）并无缝接管播放。
 - **原生 120Hz 极致流畅**：独立的播放时钟隔离架构、`NSCache` + 后台缩略图下采样封面引擎、原生 AppKit 歌词滚动引擎，几百首歌单滑动与全屏播放全程丝滑低占用。
-- **跨端生态规划**：HarmonyOS NEXT（纯血鸿蒙）版与 Windows 版敬请期待。
+- **跨端支持**：现已支持 **macOS (Apple Silicon)** 与 **Linux (x86_64)**；HarmonyOS NEXT（纯血鸿蒙）版与 Windows 版敬请期待。
 
 ---
 
@@ -65,14 +65,26 @@
 
 ## 安装与使用
 
-### 系统要求
-- **芯片**：Apple Silicon（M1 / M2 / M3 / M4，arm64）
-- **系统**：macOS 14.0（Sonoma）及以上
+前往 [Releases](../../releases) 下载对应系统的安装包：
 
-### 安装步骤
-1. 前往 [Releases](../../releases) 下载最新的 `SoundHarbor-x.x.x-arm64.dmg`。
-2. 双击打开 DMG，将 **「声屿」** 拖入 **「Applications（应用程序）」** 文件夹。
-3. 首次启动如 macOS 提示「无法验证开发者」（当前为本地临时签名），请右键应用选择 **「打开」**，或在「系统设置 → 隐私与安全性」点击 **「仍要打开」**。
+### macOS（Apple Silicon · macOS 14.0+）
+1. 下载 `SoundHarbor-x.x.x-arm64.dmg`，双击打开后将 **「声屿」** 拖入 **「Applications」**。
+2. 首次启动如系统提示「无法验证开发者」（本地临时签名），请右键应用选择 **「打开」**，或在「系统设置 → 隐私与安全性」点击 **「仍要打开」**。
+
+### Linux（x86_64 · Ubuntu / Debian / CentOS / Rocky / Fedora / Arch）
+- **Ubuntu / Debian（`dpkg` 直接安装，自动生成桌面应用图标）**：
+  ```bash
+  sudo dpkg -i SoundHarbor-x.x.x-amd64.deb
+  sudo apt-get install -f   # 如提示缺少系统依赖，执行此句补齐
+  ```
+- **全发行版通用（AppImage，Ubuntu / CentOS / Fedora / Arch 通吃）**：
+  ```bash
+  chmod +x SoundHarbor-x.x.x-x86_64.AppImage
+  ./SoundHarbor-x.x.x-x86_64.AppImage
+  ```
+- **无 FUSE 的 CentOS 环境（`.tar.gz` 便携包）**：解压后直接运行 `./soundharbor-linux`（如需跳过沙箱可加 `--no-sandbox`）。
+
+> Linux 端完整支持全部 7 大平台、YRC 逐字歌词、今日心情漫游、B 站多 P 合集与智能混音，并将顶部状态栏歌词适配为 **系统托盘播控 + 可拖动置顶透明桌面歌词条**。
 
 ---
 
