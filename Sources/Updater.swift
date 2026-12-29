@@ -161,17 +161,19 @@ enum AppUpdater {
 
             let script = """
             #!/bin/sh
-            for i in $(seq 1 60); do
+            for i in $(seq 1 25); do
               kill -0 \(pid) 2>/dev/null || break
               sleep 0.2
             done
+            kill -0 \(pid) 2>/dev/null && kill -9 \(pid) 2>/dev/null || true
+            sleep 0.3
             rm -rf \(qStage) \(qBackup)
             if cp -R \(qNew) \(qStage); then
               mv \(qTarget) \(qBackup) && mv \(qStage) \(qTarget) && rm -rf \(qBackup) || mv \(qBackup) \(qTarget)
             fi
             /usr/bin/hdiutil detach \(qMount) -force >/dev/null 2>&1 || true
             rm -rf \(qMount) \(qDMG) \(qScript)
-            open -n \(qTarget)
+            open \(qTarget)
             """
             try script.write(to:scriptPath, atomically:true, encoding:.utf8)
             try FileManager.default.setAttributes([.posixPermissions:0o755], ofItemAtPath:scriptPath.path)

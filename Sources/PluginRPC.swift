@@ -191,7 +191,13 @@ struct PluginFrames {
 // active login and commits after the source has confirmed successful sign-in.
 @MainActor final class SourceVault {
     struct Slot:Codable{let value:String;let revision:Int}
-    private let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"org.soundharbor.mac.huawei",kSecAttrAccount as String:"tinglan-v1"]
+    private var fileURL:URL {
+        let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first
+            ?? URL(fileURLWithPath:NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        let dir=base.appendingPathComponent("SoundHarbor",isDirectory:true)
+        try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        return dir.appendingPathComponent("huawei-v1.dat")
+    }
     private var items=[String:Slot]()
     private var staging:[String:Slot]?
     private var token=""
@@ -199,12 +205,9 @@ struct PluginFrames {
     init(_ ephemeral:Bool){self.ephemeral=ephemeral}
     func load()throws{
         if ephemeral{return}
-        var q=query;q[kSecReturnData as String]=true
-        var result:CFTypeRef?
-        let status=SecItemCopyMatching(q as CFDictionary,&result)
-        if status==errSecItemNotFound{items=[:];return}
-        guard status==errSecSuccess,let d=result as? Data else{throw Problem("无法读取华为音乐的独立钥匙串")}
-        items=try JSONDecoder().decode([String:Slot].self,from:d)
+        let url=fileURL
+        guard FileManager.default.fileExists(atPath:url.path),let d=try? Data(contentsOf:url) else{items=[:];return}
+        items=(try? JSONDecoder().decode([String:Slot].self,from:d)) ?? [:]
     }
     func start()->String{staging=items;token=UUID().uuidString;return token}
     func cancel(){staging=nil;token=""}
@@ -213,21 +216,16 @@ struct PluginFrames {
         guard let entries=staging,!entries.isEmpty else{throw Problem("插件未保存会话")}
         if !ephemeral {
             let data=try JSONEncoder().encode(entries)
-            var status=SecItemUpdate(query as CFDictionary,[kSecValueData as String:data] as CFDictionary)
-            if status==errSecItemNotFound{
-                var q=query;q[kSecValueData as String]=data
-                q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-                status=SecItemAdd(q as CFDictionary,nil)
-            }
-            guard status==errSecSuccess else{throw Problem("无法保存华为音乐登录状态，请允许访问钥匙串")}
+            let url=fileURL
+            try data.write(to:url,options:.atomic)
+            try? FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
         }
         items=entries
     }
     func clear()throws{
         cancel()
         if !ephemeral {
-            let status=SecItemDelete(query as CFDictionary)
-            guard status==errSecSuccess || status==errSecItemNotFound else{throw Problem("钥匙串清除失败，请重试退出")}
+            try? FileManager.default.removeItem(at:fileURL)
         }
         items=[:]
     }

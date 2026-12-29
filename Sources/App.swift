@@ -4,6 +4,15 @@ import AppKit
 @MainActor final class AppLifecycle:NSObject,NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app:NSApplication)->Bool{true}
     func applicationDidFinishLaunching(_ notification:Notification){
+        if let bid=Bundle.main.bundleIdentifier {
+            let me=ProcessInfo.processInfo.processIdentifier
+            let others=NSRunningApplication.runningApplications(withBundleIdentifier:bid).filter{$0.processIdentifier != me}
+            if let existing=others.first {
+                existing.activate(options:[.activateAllWindows])
+                NSApp.terminate(nil)
+                return
+            }
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps:true)
     }

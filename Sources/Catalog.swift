@@ -94,31 +94,33 @@ struct Problem:LocalizedError {
 }
 
 enum Vault {
-    static let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"org.soundharbor.mac.sessions",kSecAttrAccount as String:"profiles-v1"]
+    private static var fileURL:URL {
+        let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first
+            ?? URL(fileURLWithPath:NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        let dir=base.appendingPathComponent("SoundHarbor",isDirectory:true)
+        try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        return dir.appendingPathComponent("sessions-v1.dat")
+    }
     static func read()throws->String {
-        var q=query
-        q[kSecReturnData as String]=true
-        var item:CFTypeRef?
-        let result=SecItemCopyMatching(q as CFDictionary,&item)
-        if result == errSecItemNotFound{return ""}
-        guard result==errSecSuccess,let data=item as? Data else{throw Problem("无法读取钥匙串。请允许声屿访问后重新打开。")}
+        let url=fileURL
+        guard FileManager.default.fileExists(atPath:url.path) else{return ""}
+        guard let data=try? Data(contentsOf:url) else{return ""}
         return data.base64EncodedString()
     }
     static func save(_ v:String)->Bool {
         guard let data=Data(base64Encoded:v),let value=try? JSONSerialization.jsonObject(with:data) as? [String:Any],let accounts=value["sessions"] as? [String:Any] else{return false}
+        let url=fileURL
         if accounts.isEmpty {
-            let r=SecItemDelete(query as CFDictionary)
-            return r==errSecSuccess || r==errSecItemNotFound
+            try? FileManager.default.removeItem(at:url)
+            return true
         }
-        let fields=[kSecValueData as String:data]
-        let r=SecItemUpdate(query as CFDictionary,fields as CFDictionary)
-        if r==errSecItemNotFound{
-            var q=query
-            q[kSecValueData as String]=data
-            q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            return SecItemAdd(q as CFDictionary,nil)==errSecSuccess
+        do {
+            try data.write(to:url,options:.atomic)
+            try? FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+            return true
+        } catch {
+            return false
         }
-        return r==errSecSuccess
     }
 }
 
