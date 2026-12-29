@@ -9,7 +9,8 @@ import WebKit
     @Published var currentTrack:Track?
 
     static func videoURL(for bvid:String)->URL {
-        URL(string:"https://www.bilibili.com/video/\(bvid)")!
+        let clean = bvid.components(separatedBy:":").first ?? bvid
+        return URL(string:"https://www.bilibili.com/video/\(clean)")!
     }
 
     func open(_ track:Track,cookies:[String:String]=[:]){

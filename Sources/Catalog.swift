@@ -68,9 +68,38 @@ struct Artist:Codable,Identifiable,Hashable {
     var avatar:String?,alias:String?,songCount:Int?,albumCount:Int?
     var key:String {"\(source.rawValue)/\(id)"}
 }
+struct LyricWord:Codable,Hashable {
+    var start:Double, duration:Double, text:String
+}
 struct LyricLine:Codable,Identifiable,Hashable {
     var time:Double, text:String, translation:String?
+    var words:[LyricWord]?
     var id:String {"\(time)|\(text)"}
+}
+enum LyricFontStyle:String,CaseIterable,Identifiable {
+    case system, songti, kaiti
+    var id:String {rawValue}
+    var title:String {
+        switch self {
+        case .system: "默认"
+        case .songti: "宋体"
+        case .kaiti: "楷体"
+        }
+    }
+    func nsFont(size:CGFloat, bold:Bool) -> NSFont {
+        switch self {
+        case .kaiti:
+            return NSFont(name: bold ? "STKaitiSC-Bold" : "STKaitiSC-Regular", size: size)
+                ?? NSFont(name: "STKaiti", size: size)
+                ?? .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        case .songti:
+            return NSFont(name: bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular", size: size)
+                ?? NSFont(name: "STSong", size: size)
+                ?? .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        case .system:
+            return .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        }
+    }
 }
 struct Profile:Codable {var nickname:String;var vipType:Int?}
 struct Reply:Decodable {

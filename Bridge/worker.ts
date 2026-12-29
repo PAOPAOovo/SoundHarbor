@@ -11,6 +11,62 @@ const providers:Record<string,any>={netease:neteaseProvider,qq:qqProvider,kugou:
 const tickets=new Map()
 const resultTracks=(tracks:any[])=>({tracks:tracks.filter(t=>t&&t.id&&t.title&&t.artist!=null)})
 const resultPlaylists=(playlists:any[])=>playlists.filter(pl=>pl&&pl.id&&pl.name)
+function parseSimpleLrcMap(raw:string):Map<number,string>{
+ const map=new Map<number,string>()
+ for(const row of raw.split(/\r?\n/)){
+   const m=/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/.exec(row.trim())
+   if(!m)continue
+   const sec=Number(m[1])*60+Number(m[2])
+   const txt=m[3].trim()
+   if(txt) map.set(Math.round(sec*2),txt)
+ }
+ return map
+}
+function parseNeteaseYrc(raw:string, tlyric?:string){
+ const transMap=tlyric?parseSimpleLrcMap(tlyric):new Map<number,string>()
+ const out:any[]=[]
+ for(const row of raw.split(/\r?\n/)){
+   const line=row.trim()
+   if(!line.startsWith('[')) continue
+   const head=/^\[(\d+),(\d+)\](.*)$/.exec(line)
+   if(!head) continue
+   const lineStart=Number(head[1])/1000
+   const body=head[3]
+   const words:any[]=[]
+   const re=/\((\d+),(\d+),\d+\)([^(]*)/g
+   let m:RegExpExecArray|null
+   let full=''
+   while((m=re.exec(body))!==null){
+     const wText=m[3]
+     if(!wText) continue
+     words.push({start:Number(m[1])/1000,duration:Math.max(0.04,Number(m[2])/1000),text:wText})
+     full+=wText
+   }
+   const clean=full.trim()
+   if(!clean) continue
+   const k=Math.round(lineStart*2)
+   const translation=transMap.get(k)||transMap.get(k-1)||transMap.get(k+1)
+   out.push({time:lineStart,text:clean,translation,words:words.length?words:undefined})
+ }
+ return out
+}
+async function fetchNeteaseYrc(id:string){
+ try{
+   const body=`id=${encodeURIComponent(id)}&cp=false&tv=0&lv=0&rv=0&kv=0&yv=0&ytv=0&yrv=0`
+   const res=await fetch('https://interface.music.163.com/api/song/lyric/v1',{
+     method:'POST',
+     headers:{'Content-Type':'application/x-www-form-urlencoded','Cookie':'os=pc; appver=3.0.18','User-Agent':'Mozilla/5.0'},
+     body,
+   })
+   const data:any=await res.json()
+   const yrcRaw=data?.yrc?.lyric
+   if(typeof yrcRaw==='string' && yrcRaw.includes('(')){
+     const parsed=parseNeteaseYrc(yrcRaw, data?.tlyric?.lyric)
+     if(parsed.length>=3) return parsed
+   }
+ }catch{}
+ return null
+}
 async function withoutSession<T>(source:string,fn:()=>Promise<T>):Promise<T>{
  const cur=session.get(source)
  if(!cur)return fn()
@@ -108,7 +164,7 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
  if(!providers[s])return fail('平台尚未接入')
  const p=providers[s], a=p.account
  const checkId=(kind:'song'|'playlist'|'artist',val:string)=>{
-   if(s==='bilibili')return /^[A-Za-z0-9_-]{2,40}$/.test(val)
+   if(s==='bilibili')return /^[A-Za-z0-9_:-]{2,64}$/.test(val)
    if(s==='kuwo')return /^\d{1,20}$/.test(val)
    return validId(s as any,kind,val)
  }
@@ -169,6 +225,10 @@ async function route({source:s,op,arg='',offset=0,quality}:any){
  }
  case 'lyrics':{
    if(!checkId('song',arg))return fail('曲目标识无效')
+   if(s==='netease'){
+     const yrc=await fetchNeteaseYrc(arg)
+     if(yrc&&yrc.length) return {lyrics:yrc}
+   }
    const l=await p.lyrics(arg)
    return {lyrics:(l?.lines||[]).map((x:any)=>({time:Number(x.time)||0,text:String(x.text||''),translation:x.translation?String(x.translation):undefined})).filter((x:any)=>x.text.trim())}
  }

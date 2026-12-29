@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import QuartzCore
+import Combine
 
 // MARK: - 1. Isolated Static Backdrop (0 redraws during playback)
 
@@ -195,6 +196,7 @@ private struct TurntableView:View, Equatable {
                     .overlay(Circle().stroke(Color.white.opacity(0.11), lineWidth:1))
 
                 GPUVinylSpinner(playing:playing, coverURL:coverURL, size:size)
+                    .id(Int(size))
                     .frame(width:size, height:size)
 
                 // Stationary glossy specular highlight
@@ -267,58 +269,723 @@ private struct TonearmView:View {
 
 // MARK: - 3. Isolated 120Hz Silky Lyrics Stage (Only updates when activeIndex changes!)
 
-private struct ScrollWheelOverlay:NSViewRepresentable {
-    var onScroll:(CGFloat)->Void
-    func makeNSView(context:Context)->WheelView {
-        let v=WheelView()
-        v.onScroll=onScroll
-        return v
+// Native 120Hz AppKit NSScrollView Lyrics Stage — 0 SwiftUI redraws during drag/scroll, 0 text overlap
+
+private final class FlippedLyricDocView:NSView {
+    override var isFlipped:Bool { true }
+}
+
+private final class LyricRowNSView:NSView {
+    let index:Int
+    let time:Double
+    let rawText:String
+    let words:[LyricWord]?
+    private let fontStyle:LyricFontStyle
+    private let baseFontSize:CGFloat
+    private let scaleHost = FlippedLyricDocView()
+    private let mainLabel:NSTextField
+    private let litLabel:NSTextField
+    private let transLabel:NSTextField?
+    private let litMaskRoot = CALayer()
+    private struct LineBand {
+        let layer:CAGradientLayer
+        let minX:CGFloat
+        let maxX:CGFloat
+        let startFrac:CGFloat
+        let endFrac:CGFloat
     }
-    func updateNSView(_ nsView:WheelView,context:Context){ nsView.onScroll=onScroll }
-    final class WheelView:NSView {
-        var onScroll:((CGFloat)->Void)?
-        private var monitor:Any?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let m=monitor{NSEvent.removeMonitor(m);monitor=nil}
-            guard window != nil else{return}
-            monitor=NSEvent.addLocalMonitorForEvents(matching:.scrollWheel){[weak self] event in
-                guard let self, let win=self.window, event.window===win else{return event}
-                let pt=self.convert(event.locationInWindow,from:nil)
-                if self.bounds.contains(pt) {
-                    let dy=event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 14
-                    self.onScroll?(dy)
-                    return nil
-                }
-                return event
+    private var lineBands = [LineBand]()
+    private var isSinging = false
+    private var isBrowsingFocus = false
+    private var currentScale:CGFloat = 0.78
+    private var lastProgress:CGFloat = 0
+    private var hasWordTiming:Bool { !(words ?? []).isEmpty }
+
+    override var isFlipped:Bool { true }
+
+    private static func makeLabel(_ text:String, font:NSFont, alpha:CGFloat) -> NSTextField {
+        let tf = NSTextField(wrappingLabelWithString:text)
+        tf.isEditable = false
+        tf.isSelectable = false
+        tf.drawsBackground = false
+        tf.isBezeled = false
+        tf.alignment = .center
+        tf.lineBreakMode = .byWordWrapping
+        tf.maximumNumberOfLines = 0
+        tf.font = font
+        tf.textColor = NSColor.white.withAlphaComponent(alpha)
+        return tf
+    }
+
+    init(index:Int, line:LyricLine, fontStyle:LyricFontStyle, fontSize:CGFloat) {
+        self.index = index
+        self.time = line.time
+        self.rawText = line.text
+        self.words = line.words
+        self.fontStyle = fontStyle
+        self.baseFontSize = fontSize
+
+        // Render natively at full active fontSize so active line (scale 1.00) is 1:1 pixel-perfect Retina sharp!
+        let mainFont = fontStyle.nsFont(size:fontSize, bold:true)
+        self.mainLabel = Self.makeLabel(line.text, font:mainFont, alpha:0.32)
+        self.litLabel = Self.makeLabel(line.text, font:mainFont, alpha:1.0)
+
+        let cleanTrans = line.translation?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        if !cleanTrans.isEmpty {
+            let trFont = fontStyle.nsFont(size:round(fontSize * 0.56), bold:false)
+            self.transLabel = Self.makeLabel(cleanTrans, font:trFont, alpha:0.24)
+        } else {
+            self.transLabel = nil
+        }
+
+        super.init(frame:.zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+
+        scaleHost.wantsLayer = true
+        scaleHost.layer?.masksToBounds = false
+        addSubview(scaleHost)
+
+        scaleHost.addSubview(mainLabel)
+
+        litLabel.wantsLayer = true
+        litLabel.isHidden = true
+        litLabel.layer?.mask = litMaskRoot
+        litLabel.layer?.shadowColor = NSColor.white.cgColor
+        litLabel.layer?.shadowRadius = 1.5
+        litLabel.layer?.shadowOpacity = 0.12
+        litLabel.layer?.shadowOffset = .zero
+        scaleHost.addSubview(litLabel)
+
+        if let tr = transLabel { scaleHost.addSubview(tr) }
+    }
+    required init?(coder:NSCoder) { fatalError() }
+
+    private func centeredScaleTransform(_ scale:CGFloat, size:CGSize) -> CATransform3D {
+        let cx = size.width * 0.5
+        let cy = size.height * 0.5
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        return t
+    }
+
+    func layoutForWidth(_ width:CGFloat) -> CGFloat {
+        // Active line renders at 1.00x native 26pt (zero upscaling blur), inactive lines scale down to 0.78x
+        let padX:CGFloat = 24
+        let contentW = max(160, width - padX * 2)
+        mainLabel.preferredMaxLayoutWidth = contentW
+        litLabel.preferredMaxLayoutWidth = contentW
+        let mainSize = mainLabel.sizeThatFits(NSSize(width:contentW, height:.greatestFiniteMagnitude))
+        let topPad:CGFloat = 10
+        let mainFrame = NSRect(x:padX, y:topPad, width:contentW, height:ceil(mainSize.height))
+        mainLabel.frame = mainFrame
+        litLabel.frame = mainFrame
+
+        var totalH = topPad + ceil(mainSize.height)
+        if let tr = transLabel {
+            tr.preferredMaxLayoutWidth = contentW
+            let trSize = tr.sizeThatFits(NSSize(width:contentW, height:.greatestFiniteMagnitude))
+            let gap:CGFloat = 5
+            tr.frame = NSRect(x:padX, y:totalH + gap, width:contentW, height:ceil(trSize.height))
+            totalH += gap + ceil(trSize.height)
+        }
+        totalH += 10
+
+        let hostSize = CGSize(width:width, height:totalH)
+        scaleHost.frame = NSRect(origin:.zero, size:hostSize)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        scaleHost.layer?.transform = centeredScaleTransform(currentScale, size:hostSize)
+        rebuildLineBands(in:mainFrame)
+        CATransaction.commit()
+        if isSinging && hasWordTiming { setKaraokeProgress(lastProgress) }
+        return totalH
+    }
+
+    private func rebuildLineBands(in mainFrame:NSRect) {
+        litMaskRoot.sublayers?.forEach { $0.removeFromSuperlayer() }
+        lineBands.removeAll(keepingCapacity:true)
+        litMaskRoot.frame = CGRect(origin:.zero, size:mainFrame.size)
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
+        let attrs:[NSAttributedString.Key:Any] = [
+            .font: fontStyle.nsFont(size:baseFontSize, bold:true),
+            .paragraphStyle: paragraph
+        ]
+        let storage = NSTextStorage(string:rawText, attributes:attrs)
+        let lm = NSLayoutManager()
+        let tc = NSTextContainer(size:NSSize(width:mainFrame.width, height:.greatestFiniteMagnitude))
+        tc.lineFragmentPadding = 0
+        lm.addTextContainer(tc)
+        storage.addLayoutManager(lm)
+        lm.ensureLayout(for:tc)
+
+        let totalGlyphs = lm.numberOfGlyphs
+        guard totalGlyphs > 0 else { return }
+
+        var fragments:[(rect:CGRect, glyphCount:Int)] = []
+        var g = 0
+        while g < totalGlyphs {
+            var effRange = NSRange(location:0, length:0)
+            let usedRect = lm.lineFragmentUsedRect(forGlyphAt:g, effectiveRange:&effRange)
+            fragments.append((usedRect, max(1, effRange.length)))
+            g = NSMaxRange(effRange)
+        }
+        let totalCount = CGFloat(fragments.reduce(0) { $0 + $1.glyphCount })
+        var acc:CGFloat = 0
+
+        for frag in fragments {
+            let startF = acc / totalCount
+            acc += CGFloat(frag.glyphCount)
+            let endF = acc / totalCount
+
+            let grad = CAGradientLayer()
+            grad.frame = CGRect(x:0, y:frag.rect.minY - 4, width:mainFrame.width, height:frag.rect.height + 8)
+            grad.startPoint = CGPoint(x:0, y:0.5)
+            grad.endPoint = CGPoint(x:1, y:0.5)
+            grad.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
+            grad.locations = [0, 0, 0]
+            litMaskRoot.addSublayer(grad)
+
+            lineBands.append(LineBand(
+                layer:grad,
+                minX:max(0, frag.rect.minX - 2),
+                maxX:min(mainFrame.width, frag.rect.maxX + 2),
+                startFrac:startF,
+                endFrac:endF
+            ))
+        }
+    }
+
+    func setKaraokeProgress(_ progress:CGFloat) {
+        let p = min(1, max(0, progress))
+        lastProgress = p
+        guard !lineBands.isEmpty else { return }
+        let w = max(1, litMaskRoot.bounds.width)
+        let feather = min(0.06, 18.0 / w)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for band in lineBands {
+            if p <= band.startFrac {
+                band.layer.locations = [0, 0, 0]
+            } else if p >= band.endFrac {
+                band.layer.locations = [0, 1, 1]
+            } else {
+                let localP = (p - band.startFrac) / max(0.0001, band.endFrac - band.startFrac)
+                let edgeX = band.minX + (band.maxX - band.minX) * localP
+                let norm = min(1, max(0, edgeX / w))
+                let solid = max(0, norm - feather)
+                let fadeEnd = min(1, norm + feather * 0.45)
+                band.layer.locations = [0, NSNumber(value:Double(solid)), NSNumber(value:Double(fadeEnd))]
             }
         }
-        deinit { if let m=monitor{NSEvent.removeMonitor(m)} }
+        CATransaction.commit()
+    }
+
+    func applyStyle(singing:Bool, browsingFocus:Bool, distance:Int, animated:Bool = true) {
+        isSinging = singing
+        isBrowsingFocus = browsingFocus
+
+        let targetScale:CGFloat = singing ? 1.00 : (browsingFocus ? 0.90 : 0.78)
+        if abs(targetScale - currentScale) > 0.001 {
+            let fromScale = currentScale
+            currentScale = targetScale
+            if let layer = scaleHost.layer {
+                let hostSize = scaleHost.bounds.size
+                let fromT = centeredScaleTransform(fromScale, size:hostSize)
+                let toT = centeredScaleTransform(targetScale, size:hostSize)
+                if animated && hostSize.width > 0 {
+                    let anim = CASpringAnimation(keyPath:"transform")
+                    anim.fromValue = NSValue(caTransform3D:fromT)
+                    anim.toValue = NSValue(caTransform3D:toT)
+                    anim.stiffness = 220
+                    anim.damping = 24
+                    anim.mass = 0.9
+                    anim.duration = anim.settlingDuration
+                    layer.transform = toT
+                    layer.add(anim, forKey:"centeredScale")
+                } else {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    layer.transform = toT
+                    CATransaction.commit()
+                }
+            }
+        }
+
+        if singing {
+            if hasWordTiming {
+                // True KTV per-word timing: dim base + liquid bright sweep locked to singer's voice
+                mainLabel.textColor = NSColor.white.withAlphaComponent(0.36)
+                litLabel.isHidden = false
+            } else {
+                // Line-level LRC only: crisp full-line pure white highlight (never drifts out of sync)
+                mainLabel.textColor = NSColor.white.withAlphaComponent(1.0)
+                litLabel.isHidden = true
+            }
+            transLabel?.textColor = NSColor.white.withAlphaComponent(0.84)
+        } else {
+            litLabel.isHidden = true
+            let alpha:CGFloat
+            if browsingFocus { alpha = 0.98 }
+            else if distance == 1 { alpha = 0.46 }
+            else if distance == 2 { alpha = 0.28 }
+            else { alpha = 0.16 }
+            mainLabel.textColor = NSColor.white.withAlphaComponent(alpha)
+            transLabel?.textColor = NSColor.white.withAlphaComponent(browsingFocus ? 0.78 : alpha * 0.78)
+        }
     }
 }
 
+private final class LyricsScrollContainer:NSView {
+    let scrollView = NSScrollView()
+    let docView = FlippedLyricDocView()
+    private let fadeMask = CAGradientLayer()
+    private var rows = [LyricRowNSView]()
+    private var lyricsData = [LyricLine]()
+    private var rowCenters = [CGFloat]()
+    private var lastLayoutWidth:CGFloat = 0
+    private var lastLayoutHeight:CGFloat = 0
+    private var trackKey = ""
+    private var lyricsCount = 0
+    private var fontStyle:LyricFontStyle = .system
+    private var baseFontSize:CGFloat = 27
+    private var lyricOffset:Double = 0
+    private var activeIndex = -1
+    private var isPlaying = false
+    private var scrollEnabled = true
+
+    private var browsing = false
+    private var dragging = false
+    private var lastUserScrollTime:CFTimeInterval = 0
+    private var dragStartWinY:CGFloat = 0
+    private var dragStartOriginY:CGFloat = 0
+    private var dragMoved = false
+    private var clickedRowIndex:Int? = nil
+    private var lastReportedCenter = -1
+    private var resumeWork:DispatchWorkItem?
+    private var scrollObserver:NSObjectProtocol?
+    private var programmaticScroll = false
+
+    // 60fps KTV karaoke sweep state (0 SwiftUI redraws)
+    private weak var boundClock:PlaybackClock?
+    private var timeCancellable:AnyCancellable?
+    private var karaokeTimer:Timer?
+    private var anchorPlayTime:Double = 0
+    private var anchorWallTime:CFTimeInterval = CACurrentMediaTime()
+
+    var onBrowsingChange:((Bool, Int)->Void)?
+    var onSeek:((Double)->Void)?
+
+    override init(frame:NSRect) {
+        super.init(frame:frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = false
+        scrollView.hasHorizontalScroller = false
+        scrollView.verticalScrollElasticity = .allowed
+        scrollView.horizontalScrollElasticity = .none
+        scrollView.documentView = docView
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.autoresizingMask = [.width, .height]
+        scrollView.frame = bounds
+        addSubview(scrollView)
+
+        fadeMask.colors = [
+            NSColor.clear.cgColor,
+            NSColor.white.cgColor,
+            NSColor.white.cgColor,
+            NSColor.clear.cgColor
+        ]
+        fadeMask.locations = [0.0, 0.14, 0.84, 1.0]
+        fadeMask.startPoint = CGPoint(x:0.5, y:1.0)
+        fadeMask.endPoint = CGPoint(x:0.5, y:0.0)
+        layer?.mask = fadeMask
+
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName:NSView.boundsDidChangeNotification,
+            object:scrollView.contentView,
+            queue:.main
+        ) { [weak self] _ in
+            self?.handleClipBoundsChanged()
+        }
+    }
+    required init?(coder:NSCoder) { fatalError() }
+
+    deinit {
+        if let o = scrollObserver { NotificationCenter.default.removeObserver(o) }
+        resumeWork?.cancel()
+        karaokeTimer?.invalidate()
+        timeCancellable?.cancel()
+    }
+
+    func bindClock(_ clock:PlaybackClock) {
+        guard boundClock !== clock else { return }
+        boundClock = clock
+        anchorPlayTime = clock.time
+        anchorWallTime = CACurrentMediaTime()
+        timeCancellable?.cancel()
+        timeCancellable = clock.$time.sink { [weak self] t in
+            guard let self else { return }
+            self.anchorPlayTime = t
+            self.anchorWallTime = CACurrentMediaTime()
+            if !self.isPlaying { self.updateKaraokeFrame(now:t) }
+        }
+    }
+
+    private func updateKaraokeTimerState() {
+        let hasWords = activeIndex >= 0 && lyricsData.indices.contains(activeIndex) && !(lyricsData[activeIndex].words ?? []).isEmpty
+        let shouldRun = isPlaying && !browsing && hasWords && rows.indices.contains(activeIndex)
+        if shouldRun {
+            if karaokeTimer == nil {
+                let t = Timer(timeInterval:1.0 / 60.0, repeats:true) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.isPlaying else { return }
+                        let now = self.anchorPlayTime + (CACurrentMediaTime() - self.anchorWallTime)
+                        self.updateKaraokeFrame(now:now)
+                    }
+                }
+                RunLoop.main.add(t, forMode:.common)
+                karaokeTimer = t
+            }
+        } else {
+            karaokeTimer?.invalidate()
+            karaokeTimer = nil
+        }
+    }
+
+    private func updateKaraokeFrame(now:Double) {
+        guard activeIndex >= 0, rows.indices.contains(activeIndex), lyricsData.indices.contains(activeIndex) else { return }
+        guard let words = lyricsData[activeIndex].words, !words.isEmpty else { return }
+        let adjNow = now + lyricOffset
+        let totalChars = max(1.0, Double(words.reduce(0) { $0 + $1.text.count }))
+        var sungChars = 0.0
+        for w in words {
+            let wLen = Double(w.text.count)
+            let dur = max(0.04, w.duration)
+            let wEnd = w.start + dur
+            if adjNow >= wEnd {
+                sungChars += wLen
+            } else if adjNow > w.start {
+                sungChars += wLen * ((adjNow - w.start) / dur)
+                break
+            } else {
+                break
+            }
+        }
+        rows[activeIndex].setKaraokeProgress(CGFloat(min(1.0, max(0.0, sungChars / totalChars))))
+    }
+
+    override func layout() {
+        super.layout()
+        scrollView.frame = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fadeMask.frame = bounds
+        CATransaction.commit()
+        if abs(bounds.width - lastLayoutWidth) > 1 || abs(bounds.height - lastLayoutHeight) > 1 {
+            relayoutRows()
+            if !browsing { scrollToRow(activeIndex, animated:false) }
+        }
+    }
+
+    func configure(trackKey:String, lyrics:[LyricLine], activeIndex:Int, playing:Bool, fontStyle:LyricFontStyle, fontSize:CGFloat, lyricOffset:Double, scrollEnabled:Bool, clock:PlaybackClock) {
+        self.scrollEnabled = scrollEnabled
+        self.isPlaying = playing
+        self.lyricOffset = lyricOffset
+        bindClock(clock)
+
+        let wordsChanged = (lyrics.first?.words?.count ?? 0) != (self.lyricsData.first?.words?.count ?? 0)
+        let sizeChanged = abs(fontSize - self.baseFontSize) > 0.5
+        let needsRebuild = (trackKey != self.trackKey) || (lyrics.count != self.lyricsCount) || (fontStyle != self.fontStyle) || sizeChanged || wordsChanged
+        if needsRebuild {
+            self.trackKey = trackKey
+            self.lyricsCount = lyrics.count
+            self.fontStyle = fontStyle
+            self.baseFontSize = fontSize
+            self.lyricsData = lyrics
+            self.activeIndex = activeIndex
+            exitBrowsing(animated:false)
+            rebuildRows(lyrics, fontStyle:fontStyle, fontSize:fontSize)
+            relayoutRows()
+            refreshRowStyles(focusIndex:activeIndex, isBrowsing:false, animated:false)
+            scrollToRow(activeIndex, animated:false)
+            updateKaraokeFrame(now:clock.time)
+            updateKaraokeTimerState()
+            return
+        }
+
+        if activeIndex != self.activeIndex {
+            self.activeIndex = activeIndex
+            if !browsing {
+                refreshRowStyles(focusIndex:activeIndex, isBrowsing:false, animated:true)
+                scrollToRow(activeIndex, animated:true)
+                updateKaraokeFrame(now:clock.time)
+            }
+        }
+        updateKaraokeTimerState()
+    }
+
+    func exitBrowsing(animated:Bool) {
+        resumeWork?.cancel()
+        resumeWork = nil
+        let wasBrowsing = browsing
+        browsing = false
+        dragging = false
+        lastReportedCenter = -1
+        if wasBrowsing {
+            onBrowsingChange?(false, max(0, activeIndex))
+            refreshRowStyles(focusIndex:activeIndex, isBrowsing:false, animated:animated)
+            scrollToRow(activeIndex, animated:animated)
+            if let c = boundClock { updateKaraokeFrame(now:c.time) }
+        }
+        updateKaraokeTimerState()
+    }
+
+    private func rebuildRows(_ lyrics:[LyricLine], fontStyle:LyricFontStyle, fontSize:CGFloat) {
+        rows.forEach { $0.removeFromSuperview() }
+        rows.removeAll(keepingCapacity:true)
+        for (i, line) in lyrics.enumerated() {
+            let r = LyricRowNSView(index:i, line:line, fontStyle:fontStyle, fontSize:fontSize)
+            docView.addSubview(r)
+            rows.append(r)
+        }
+    }
+
+    private func relayoutRows() {
+        programmaticScroll = true
+        defer { programmaticScroll = false }
+        let w = max(240, bounds.width)
+        let h = max(200, bounds.height)
+        lastLayoutWidth = w
+        lastLayoutHeight = h
+
+        let focusOffset = h * 0.44
+        let spacing:CGFloat = baseFontSize >= 32 ? 26 : 20
+        var y = focusOffset
+        rowCenters.removeAll(keepingCapacity:true)
+
+        for r in rows {
+            let rh = r.layoutForWidth(w)
+            r.frame = NSRect(x:0, y:y, width:w, height:rh)
+            rowCenters.append(y + rh * 0.5)
+            y += rh + spacing
+        }
+        let totalH = y + max(h - focusOffset, 120)
+        docView.frame = NSRect(x:0, y:0, width:w, height:totalH)
+    }
+
+    private func refreshRowStyles(focusIndex:Int, isBrowsing:Bool, animated:Bool) {
+        for (i, r) in rows.enumerated() {
+            let dist = focusIndex >= 0 ? abs(i - focusIndex) : 1
+            let singing = !isBrowsing && i == activeIndex
+            let bFocus = isBrowsing && i == focusIndex
+            r.applyStyle(singing:singing, browsingFocus:bFocus, distance:dist, animated:animated)
+        }
+    }
+
+    private func targetOriginY(for index:Int) -> CGFloat {
+        guard !rowCenters.isEmpty else { return 0 }
+        let idx = min(max(0, index), rowCenters.count - 1)
+        let focusOffset = bounds.height * 0.44
+        let rawY = rowCenters[idx] - focusOffset
+        let maxOrigin = max(0, docView.frame.height - bounds.height)
+        return min(maxOrigin, max(0, rawY))
+    }
+
+    private func scrollToRow(_ index:Int, animated:Bool) {
+        guard !rowCenters.isEmpty, bounds.height > 10 else { return }
+        let targetY = targetOriginY(for:index)
+        let clip = scrollView.contentView
+        if !animated {
+            programmaticScroll = true
+            clip.setBoundsOrigin(NSPoint(x:0, y:targetY))
+            scrollView.reflectScrolledClipView(clip)
+            programmaticScroll = false
+            return
+        }
+        programmaticScroll = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.48
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints:0.22, 1.0, 0.36, 1.0)
+            clip.animator().setBoundsOrigin(NSPoint(x:0, y:targetY))
+        }, completionHandler:{ [weak self] in
+            Task { @MainActor in
+                self?.programmaticScroll = false
+            }
+        })
+    }
+
+    private func centeredIndexForCurrentOrigin() -> Int {
+        guard !rowCenters.isEmpty else { return 0 }
+        let focusY = scrollView.contentView.bounds.origin.y + bounds.height * 0.44
+        var lo = 0, hi = rowCenters.count - 1
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if rowCenters[mid] < focusY { lo = mid + 1 } else { hi = mid }
+        }
+        if lo > 0 && abs(rowCenters[lo - 1] - focusY) < abs(rowCenters[lo] - focusY) {
+            return lo - 1
+        }
+        return lo
+    }
+
+    private func handleClipBoundsChanged() {
+        guard !programmaticScroll, !rows.isEmpty else { return }
+        let recentUserInput = dragging || (CACurrentMediaTime() - lastUserScrollTime < 0.85)
+        guard browsing || recentUserInput else { return }
+        if !browsing {
+            browsing = true
+            updateKaraokeTimerState()
+        }
+        let c = centeredIndexForCurrentOrigin()
+        if c != lastReportedCenter {
+            lastReportedCenter = c
+            refreshRowStyles(focusIndex:c, isBrowsing:true, animated:true)
+            onBrowsingChange?(true, c)
+        }
+        if !dragging {
+            scheduleAutoResume()
+        }
+    }
+
+    private func scheduleAutoResume() {
+        resumeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.dragging else { return }
+            self.exitBrowsing(animated:true)
+        }
+        resumeWork = work
+        DispatchQueue.main.asyncAfter(deadline:.now() + 3.2, execute:work)
+    }
+
+    override func hitTest(_ point:NSPoint) -> NSView? {
+        guard scrollEnabled else { return nil }
+        return bounds.contains(convert(point, from:superview)) ? self : nil
+    }
+
+    override func scrollWheel(with event:NSEvent) {
+        guard scrollEnabled else { return }
+        lastUserScrollTime = CACurrentMediaTime()
+        resumeWork?.cancel()
+        scrollView.scrollWheel(with:event)
+    }
+
+    override func mouseDown(with event:NSEvent) {
+        guard scrollEnabled, !rows.isEmpty else { return }
+        dragging = true
+        dragMoved = false
+        dragStartWinY = event.locationInWindow.y
+        dragStartOriginY = scrollView.contentView.bounds.origin.y
+        resumeWork?.cancel()
+
+        let docPt = docView.convert(event.locationInWindow, from:nil)
+        clickedRowIndex = rows.firstIndex { $0.frame.contains(docPt) }
+    }
+
+    override func mouseDragged(with event:NSEvent) {
+        guard dragging else { return }
+        let dy = event.locationInWindow.y - dragStartWinY
+        if !dragMoved && abs(dy) < 4 { return }
+        dragMoved = true
+        lastUserScrollTime = CACurrentMediaTime()
+        let maxOrigin = max(0, docView.frame.height - bounds.height)
+        let newY = min(maxOrigin, max(0, dragStartOriginY + dy))
+        let clip = scrollView.contentView
+        clip.setBoundsOrigin(NSPoint(x:0, y:newY))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    override func mouseUp(with event:NSEvent) {
+        guard dragging else { return }
+        dragging = false
+        if !dragMoved {
+            if let idx = clickedRowIndex, rows.indices.contains(idx) {
+                let targetTime = max(0, rows[idx].time)
+                exitBrowsing(animated:false)
+                onSeek?(targetTime)
+            }
+        } else {
+            scheduleAutoResume()
+        }
+        clickedRowIndex = nil
+    }
+}
+
+private struct NativeLyricsRepresentable:NSViewRepresentable {
+    let playbackClock:PlaybackClock
+    let trackKey:String
+    let lyrics:[LyricLine]
+    let activeIndex:Int
+    let playing:Bool
+    let fontStyle:LyricFontStyle
+    let fontSize:CGFloat
+    let lyricOffset:Double
+    let scrollEnabled:Bool
+    let resetToken:Int
+    let onBrowsingChange:(Bool, Int)->Void
+    let onSeek:(Double)->Void
+
+    func makeNSView(context:Context) -> LyricsScrollContainer {
+        let v = LyricsScrollContainer(frame:.zero)
+        v.onBrowsingChange = onBrowsingChange
+        v.onSeek = onSeek
+        v.configure(trackKey:trackKey, lyrics:lyrics, activeIndex:activeIndex, playing:playing, fontStyle:fontStyle, fontSize:fontSize, lyricOffset:lyricOffset, scrollEnabled:scrollEnabled, clock:playbackClock)
+        context.coordinator.lastResetToken = resetToken
+        return v
+    }
+
+    func updateNSView(_ nsView:LyricsScrollContainer, context:Context) {
+        nsView.onBrowsingChange = onBrowsingChange
+        nsView.onSeek = onSeek
+        if context.coordinator.lastResetToken != resetToken {
+            context.coordinator.lastResetToken = resetToken
+            nsView.exitBrowsing(animated:false)
+        }
+        nsView.configure(trackKey:trackKey, lyrics:lyrics, activeIndex:activeIndex, playing:playing, fontStyle:fontStyle, fontSize:fontSize, lyricOffset:lyricOffset, scrollEnabled:scrollEnabled, clock:playbackClock)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var lastResetToken = 0 }
+}
+
 private struct LyricsStageView:View, Equatable {
+    let playbackClock:PlaybackClock
     let trackKey:String
     let lyrics:[LyricLine]
     let loading:Bool
     let activeIndex:Int
+    let playing:Bool
+    let fontStyle:LyricFontStyle
+    let fontSize:CGFloat
+    let lyricOffset:Double
+    let scrollEnabled:Bool
     let onSeek:(Double)->Void
 
     static func ==(lhs:Self,rhs:Self)->Bool {
-        lhs.trackKey == rhs.trackKey && lhs.loading == rhs.loading && lhs.activeIndex == rhs.activeIndex && lhs.lyrics.count == rhs.lyrics.count
+        lhs.trackKey == rhs.trackKey
+        && lhs.loading == rhs.loading
+        && lhs.activeIndex == rhs.activeIndex
+        && lhs.playing == rhs.playing
+        && lhs.fontStyle == rhs.fontStyle
+        && abs(lhs.fontSize - rhs.fontSize) < 0.5
+        && abs(lhs.lyricOffset - rhs.lyricOffset) < 0.01
+        && lhs.lyrics.count == rhs.lyrics.count
+        && (lhs.lyrics.first?.words?.count ?? 0) == (rhs.lyrics.first?.words?.count ?? 0)
+        && lhs.scrollEnabled == rhs.scrollEnabled
     }
 
-    @State private var hoveredLine:Int?
-    @State private var manualOffset:CGFloat=0
-    @State private var manualBrowsing=false
-    @State private var resumeTask:Task<Void,Never>?
-
-    private func rowHeight(for line:LyricLine, width:CGFloat) -> CGFloat {
-        let charsPerLine = max(12, Int((width - 44) / 23))
-        let mainLines = max(1, (line.text.count + charsPerLine - 1) / charsPerLine)
-        let transH:CGFloat = (line.translation?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false) ? 24 : 0
-        return CGFloat(mainLines) * 32 + transH + 10
-    }
+    @State private var browsing = false
+    @State private var centeredIndex = 0
+    @State private var resetToken = 0
 
     var body:some View {
         if loading {
@@ -335,94 +1002,73 @@ private struct LyricsStageView:View, Equatable {
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }else{
             GeometryReader { geo in
-                let w = max(260, geo.size.width)
-                let spacing:CGFloat = 20
-                let heights = lyrics.map { rowHeight(for:$0, width:w) }
-                let centers:[CGFloat] = {
-                    var res = [CGFloat](); res.reserveCapacity(heights.count)
-                    var y:CGFloat = 0
-                    for h in heights {
-                        res.append(y + h / 2)
-                        y += h + spacing
-                    }
-                    return res
-                }()
                 let focusY = geo.size.height * 0.44
-                let targetIdx = min(max(0, activeIndex), max(0, centers.count - 1))
-                let autoY = focusY - (centers.isEmpty ? 0 : centers[targetIdx])
-                let totalH = heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * spacing
-                let minY = focusY - totalH - 40
-                let maxY = focusY + 40
-                let currentY = manualBrowsing ? min(maxY, max(minY, manualOffset)) : autoY
+                ZStack {
+                    NativeLyricsRepresentable(
+                        playbackClock:playbackClock,
+                        trackKey:trackKey,
+                        lyrics:lyrics,
+                        activeIndex:activeIndex,
+                        playing:playing,
+                        fontStyle:fontStyle,
+                        fontSize:fontSize,
+                        lyricOffset:lyricOffset,
+                        scrollEnabled:scrollEnabled,
+                        resetToken:resetToken,
+                        onBrowsingChange:{ isBrowsing, idx in
+                            if browsing != isBrowsing { browsing = isBrowsing }
+                            if centeredIndex != idx { centeredIndex = idx }
+                        },
+                        onSeek:{ t in
+                            browsing = false
+                            onSeek(t)
+                        }
+                    )
 
-                ZStack(alignment:.top) {
-                    VStack(spacing:spacing) {
-                        ForEach(Array(lyrics.enumerated()), id:\.offset) { idx, line in
-                            let isActive = idx == activeIndex
-                            let isHovered = hoveredLine == idx
-                            let dist = activeIndex >= 0 ? abs(idx - activeIndex) : 1
-                            let opacity:Double = isActive ? 1.0 : (isHovered ? 0.85 : (dist == 1 ? 0.46 : (dist == 2 ? 0.28 : 0.16)))
+                    if browsing, lyrics.indices.contains(centeredIndex) {
+                        let targetLine = lyrics[centeredIndex]
+                        HStack(spacing:10) {
+                            Text(clock(max(0, targetLine.time)))
+                                .font(.system(size:11.5, weight:.semibold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.92))
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Color.black.opacity(0.34), in:Capsule())
+                                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth:0.8))
+
+                            Rectangle()
+                                .fill(
+                                    LinearGradient(
+                                        colors:[.white.opacity(0.28), .white.opacity(0.06), .white.opacity(0.28)],
+                                        startPoint:.leading, endPoint:.trailing
+                                    )
+                                )
+                                .frame(height:1)
+
                             Button {
-                                manualBrowsing = false
-                                resumeTask?.cancel()
-                                if line.time > 0 { onSeek(line.time) }
+                                browsing = false
+                                resetToken += 1
+                                onSeek(max(0, targetLine.time))
                             } label: {
-                                VStack(spacing:5) {
-                                    Text(line.text)
-                                        .font(.system(size:22, weight:isActive ? .semibold : .regular))
-                                        .tracking(0.2)
-                                        .lineSpacing(4)
-                                        .foregroundStyle(.white.opacity(opacity))
-                                        .multilineTextAlignment(.center)
-                                    if let trans = line.translation, !trans.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                                        Text(trans)
-                                            .font(.system(size:13.5, weight:.regular))
-                                            .foregroundStyle(.white.opacity(isActive ? 0.78 : opacity * 0.80))
-                                            .multilineTextAlignment(.center)
-                                    }
+                                HStack(spacing:4) {
+                                    Image(systemName:"play.fill").font(.system(size:9.5, weight:.bold))
+                                    Text("跳转").font(.system(size:11, weight:.semibold))
                                 }
-                                .frame(maxWidth:.infinity, minHeight:heights[idx])
-                                .padding(.horizontal, 22)
-                                .contentShape(Rectangle())
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(Color.white.opacity(0.92), in:Capsule())
+                                .shadow(color:.black.opacity(0.25), radius:6, y:2)
                             }
                             .buttonStyle(.plain)
-                            .animation(.easeOut(duration:0.32), value:isActive)
-                            .onHover { hoveredLine = $0 ? idx : (hoveredLine == idx ? nil : hoveredLine) }
+                            .help("跳转到此句歌词（\(clock(max(0, targetLine.time)))）")
                         }
+                        .padding(.horizontal, 6)
+                        .position(x:geo.size.width / 2, y:focusY)
+                        .transition(.opacity)
                     }
-                    .offset(y:currentY)
-                    .animation(manualBrowsing ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration:0.62), value:activeIndex)
-                    .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration:0.52), value:manualBrowsing)
                 }
-                .frame(width:geo.size.width, height:geo.size.height, alignment:.top)
-                .clipped()
-                .background(
-                    ScrollWheelOverlay { dy in
-                        if !manualBrowsing {
-                            manualOffset = autoY
-                            manualBrowsing = true
-                        }
-                        manualOffset = min(maxY, max(minY, manualOffset + dy))
-                        resumeTask?.cancel()
-                        resumeTask = Task {
-                            try? await Task.sleep(for:.seconds(3.0))
-                            if !Task.isCancelled { manualBrowsing = false }
-                        }
-                    }
-                )
-                .mask(
-                    LinearGradient(
-                        stops:[
-                            .init(color:.clear,location:0),
-                            .init(color:.white,location:0.15),
-                            .init(color:.white,location:0.83),
-                            .init(color:.clear,location:1)
-                        ],
-                        startPoint:.top,endPoint:.bottom
-                    )
-                )
                 .onChange(of:trackKey) { _, _ in
-                    manualBrowsing = false; resumeTask?.cancel()
+                    browsing = false
+                    centeredIndex = 0
                 }
             }
         }
@@ -431,12 +1077,77 @@ private struct LyricsStageView:View, Equatable {
 
 // MARK: - 4. Main NowPlayingView
 
+private struct NowPlayingLyricsBridge:View {
+    @ObservedObject var playbackClock:PlaybackClock
+    let trackKey:String
+    let lyrics:[LyricLine]
+    let loading:Bool
+    let playing:Bool
+    let fontStyle:LyricFontStyle
+    let fontSize:CGFloat
+    let lyricOffset:Double
+    let scrollEnabled:Bool
+    let onSeek:(Double)->Void
+
+    private var activeIndex:Int {
+        guard !lyrics.isEmpty else{return -1}
+        let t = playbackClock.time + lyricOffset + 0.15
+        var idx = -1
+        for (i,line) in lyrics.enumerated() {
+            if line.time <= t {idx=i} else {break}
+        }
+        return idx
+    }
+
+    var body:some View {
+        LyricsStageView(
+            playbackClock:playbackClock,
+            trackKey:trackKey,
+            lyrics:lyrics,
+            loading:loading,
+            activeIndex:activeIndex,
+            playing:playing,
+            fontStyle:fontStyle,
+            fontSize:fontSize,
+            lyricOffset:lyricOffset,
+            scrollEnabled:scrollEnabled,
+            onSeek:{ onSeek(max(0, $0 - lyricOffset)) }
+        )
+        .equatable()
+    }
+}
+
+private struct NowPlayingScrubber:View {
+    @ObservedObject var playbackClock:PlaybackClock
+    let onSeek:(Double)->Void
+    @State private var moving=false
+    @State private var pos=0.0
+    var body:some View {
+        VStack(spacing:6) {
+            Slider(value:Binding(get:{moving ? pos : min(playbackClock.time,max(1,playbackClock.duration))},set:{pos=$0}),in:0...max(1,playbackClock.duration)){edit in
+                moving=edit;if !edit{onSeek(pos)}
+            }
+            .controlSize(.mini)
+            .tint(.white)
+            .disabled(playbackClock.duration<=0)
+
+            HStack {
+                Text(clock(moving ? pos:playbackClock.time))
+                Spacer()
+                Text(clock(playbackClock.duration))
+            }
+            .font(.system(size:11,weight:.medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.56))
+        }
+    }
+}
+
 struct NowPlayingView:View {
     @EnvironmentObject var lib:Library
     let track:Track
-    @State private var moving=false
-    @State private var pos=0.0
     @State private var showQueue=false
+    @State private var showLyricTools=false
+    @State private var manualLyricQuery=""
 
     private var hiResCover:URL? {
         guard var raw=track.cover?.replacingOccurrences(of:"http://",with:"https://"),!raw.isEmpty else{return nil}
@@ -448,54 +1159,59 @@ struct NowPlayingView:View {
         return URL(string:raw)
     }
 
-    private var activeIndex:Int {
-        guard !lib.lyrics.isEmpty else{return -1}
-        let t = lib.time + 0.25
-        var idx = -1
-        for (i,line) in lib.lyrics.enumerated() {
-            if line.time <= t {idx=i} else {break}
-        }
-        return idx
-    }
-
     var body:some View {
         VStack(spacing:0) {
             topBar
             GeometryReader { geo in
-                let compact = geo.size.width < 1040
-                HStack(spacing: compact ? 28 : 52) {
-                    leftColumn(size: compact ? 256 : 296)
-                        .frame(width: compact ? 330 : 390)
-                    VStack(spacing:18) {
-                        VStack(spacing:7) {
+                let w = geo.size.width
+                let h = geo.size.height
+                let compact = w < 1040
+                let wide = w >= 1480
+                let vinylSize:CGFloat = compact ? 256 : (wide ? min(430, max(320, min(h * 0.44, w * 0.22))) : 296)
+                let leftColW:CGFloat = compact ? 330 : (wide ? vinylSize + 104 : 390)
+                let titleSize:CGFloat = wide ? 34 : (compact ? 24 : 27)
+                let subSize:CGFloat = wide ? 16 : 13.5
+                let lyricFontSize:CGFloat = wide ? 34 : (compact ? 25 : 27)
+                let stageMaxW:CGFloat = min(w - (compact ? 68 : 108), 1480)
+
+                HStack(spacing: compact ? 28 : (wide ? 84 : 56)) {
+                    leftColumn(size: vinylSize)
+                        .frame(width: leftColW)
+                    VStack(spacing: wide ? 24 : 18) {
+                        VStack(spacing: wide ? 9 : 7) {
                             Text(track.title)
-                                .font(.system(size:26,weight:.semibold))
+                                .font(.system(size:titleSize,weight:.semibold))
                                 .tracking(0.4)
                                 .foregroundStyle(.white)
                                 .shadow(color:.black.opacity(0.35),radius:4,y:1)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
                             Text([track.artist,track.album ?? ""].filter{!$0.isEmpty}.joined(separator:" · "))
-                                .font(.system(size:13.5,weight:.regular))
+                                .font(.system(size:subSize,weight:.regular))
                                 .tracking(0.2)
                                 .foregroundStyle(.white.opacity(0.68))
                                 .lineLimit(1)
                         }
-                        .padding(.top,4)
+                        .padding(.top, wide ? 10 : 4)
 
-                        LyricsStageView(
+                        NowPlayingLyricsBridge(
+                            playbackClock:lib.playbackClock,
                             trackKey:track.key,
                             lyrics:lib.lyrics,
                             loading:lib.lyricsLoading,
-                            activeIndex:activeIndex,
+                            playing:lib.playing,
+                            fontStyle:lib.lyricFont,
+                            fontSize:lyricFontSize,
+                            lyricOffset:lib.lyricOffset,
+                            scrollEnabled:!showQueue,
                             onSeek:{ lib.seek($0) }
                         )
-                        .equatable()
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
-                .padding(.horizontal, compact ? 34 : 54)
-                .padding(.bottom, 32)
+                .frame(maxWidth:stageMaxW, maxHeight:.infinity)
+                .frame(maxWidth:.infinity, maxHeight:.infinity)
+                .padding(.bottom, wide ? 44 : 32)
             }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -649,22 +1365,7 @@ struct NowPlayingView:View {
             TurntableView(coverURL:hiResCover, playing:lib.playing, size:size).equatable()
 
             VStack(spacing:14) {
-                VStack(spacing:6) {
-                    Slider(value:Binding(get:{moving ? pos : min(lib.time,max(1,lib.duration))},set:{pos=$0}),in:0...max(1,lib.duration)){edit in
-                        moving=edit;if !edit{lib.seek(pos)}
-                    }
-                    .controlSize(.mini)
-                    .tint(.white)
-                    .disabled(lib.duration<=0)
-
-                    HStack {
-                        Text(clock(moving ? pos:lib.time))
-                        Spacer()
-                        Text(clock(lib.duration))
-                    }
-                    .font(.system(size:11,weight:.medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.56))
-                }
+                NowPlayingScrubber(playbackClock:lib.playbackClock){ lib.seek($0) }
 
                 HStack(spacing:20) {
                     glassButton("shuffle","随机播放",active:lib.shuffle,size:14){lib.shuffle.toggle()}
@@ -699,6 +1400,13 @@ struct NowPlayingView:View {
                     glassButton("list.bullet","播放队列",active:showQueue,size:14){
                         withAnimation(.spring(response:0.32,dampingFraction:0.86)){showQueue.toggle()}
                     }
+                    glassButton("timer","歌词时间校准与手动匹配",active:showLyricTools || abs(lib.lyricOffset) >= 0.05,size:14){
+                        manualLyricQuery=""
+                        showLyricTools.toggle()
+                    }
+                    .popover(isPresented:$showLyricTools,arrowEdge:.top) {
+                        lyricToolsPopover
+                    }
                     Spacer()
                     if !lib.isApple {
                         Image(systemName:lib.volume>0 ? "speaker.wave.2.fill":"speaker.slash.fill")
@@ -716,6 +1424,92 @@ struct NowPlayingView:View {
             .frame(maxWidth:size + 16)
             Spacer(minLength:0)
         }
+    }
+
+    private var lyricToolsPopover:some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text("歌词校准与匹配").font(.system(size:14,weight:.semibold)).foregroundStyle(.white)
+                Spacer()
+                if abs(lib.lyricOffset) >= 0.05 {
+                    Button("重置") { lib.resetLyricOffset() }
+                        .font(.system(size:11.5,weight:.medium))
+                        .foregroundStyle(accentInk)
+                        .buttonStyle(.plain)
+                }
+            }
+
+            VStack(alignment:.leading,spacing:7) {
+                HStack {
+                    Text("时间偏移").font(.system(size:12)).foregroundStyle(.white.opacity(0.68))
+                    Spacer()
+                    let sign = lib.lyricOffset > 0 ? "+" : ""
+                    Text(abs(lib.lyricOffset) < 0.05 ? "0.0s（默认）" : "\(sign)\(String(format:"%.1f",lib.lyricOffset))s")
+                        .font(.system(size:12,weight:.semibold).monospacedDigit())
+                        .foregroundStyle(abs(lib.lyricOffset) < 0.05 ? .white.opacity(0.75) : accentInk)
+                }
+                HStack(spacing:8) {
+                    Button { lib.adjustLyricOffset(-1.0) } label: {
+                        Text("-1.0s").font(.system(size:11.5,weight:.medium).monospacedDigit())
+                            .frame(maxWidth:.infinity).padding(.vertical,5)
+                            .background(Color.white.opacity(0.10),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                    }.buttonStyle(.plain).help("歌词偏快时点此延后 1 秒")
+
+                    Button { lib.adjustLyricOffset(-0.5) } label: {
+                        Text("延后 0.5s").font(.system(size:11.5,weight:.medium))
+                            .frame(maxWidth:.infinity).padding(.vertical,5)
+                            .background(Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                    }.buttonStyle(.plain).help("歌词偏快时点此延后 0.5 秒")
+
+                    Button { lib.adjustLyricOffset(0.5) } label: {
+                        Text("提前 0.5s").font(.system(size:11.5,weight:.medium))
+                            .frame(maxWidth:.infinity).padding(.vertical,5)
+                            .background(Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                    }.buttonStyle(.plain).help("歌词偏慢时点此提前 0.5 秒")
+
+                    Button { lib.adjustLyricOffset(1.0) } label: {
+                        Text("+1.0s").font(.system(size:11.5,weight:.medium).monospacedDigit())
+                            .frame(maxWidth:.infinity).padding(.vertical,5)
+                            .background(Color.white.opacity(0.10),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                    }.buttonStyle(.plain).help("歌词偏慢时点此提前 1 秒")
+                }
+                .foregroundStyle(.white.opacity(0.92))
+                Text("校准值会按歌曲自动记住（B 站视频有片头时可按「延后」）")
+                    .font(.system(size:10.5)).foregroundStyle(.white.opacity(0.48))
+            }
+
+            Divider().overlay(Color.white.opacity(0.12))
+
+            VStack(alignment:.leading,spacing:7) {
+                Text("手动搜歌词匹配").font(.system(size:12)).foregroundStyle(.white.opacity(0.68))
+                HStack(spacing:6) {
+                    TextField("输入歌名或歌手，如：晴天 周杰伦",text:$manualLyricQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size:12))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal,9).padding(.vertical,6)
+                        .background(Color.white.opacity(0.10),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                        .onSubmit {
+                            lib.manualMatchLyrics(keyword:manualLyricQuery)
+                            showLyricTools = false
+                        }
+                    Button("匹配") {
+                        lib.manualMatchLyrics(keyword:manualLyricQuery)
+                        showLyricTools = false
+                    }
+                    .font(.system(size:12,weight:.semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal,11).padding(.vertical,6)
+                    .background(Color.white.opacity(0.92),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                    .buttonStyle(.plain)
+                    .disabled(manualLyricQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .padding(16)
+        .frame(width:310)
+        .background(Color(red:0.12,green:0.12,blue:0.14))
+        .environment(\.colorScheme,.dark)
     }
 
     private func glassButton(_ symbol:String,_ help:String,active:Bool=false,size:CGFloat=15,_ action:@escaping ()->Void) -> some View {

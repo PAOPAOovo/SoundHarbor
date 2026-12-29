@@ -40,7 +40,7 @@ import SwiftUI
 
         let displayText: String
         if let track = lib.current {
-            if let activeLine = currentLyricText(in: lib.lyrics, at: lib.time) {
+            if let activeLine = currentLyricText(in: lib.lyrics, at: lib.time + lib.lyricOffset) {
                 displayText = Self.truncate(activeLine, limit: 28)
             } else {
                 displayText = Self.truncate("\(track.title) - \(track.artist)", limit: 26)

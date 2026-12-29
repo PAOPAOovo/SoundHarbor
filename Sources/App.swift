@@ -4,6 +4,7 @@ import AppKit
 @MainActor final class AppLifecycle:NSObject,NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app:NSApplication)->Bool{true}
     func applicationDidFinishLaunching(_ notification:Notification){
+        URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 80 * 1024 * 1024)
         if let bid=Bundle.main.bundleIdentifier {
             let me=ProcessInfo.processInfo.processIdentifier
             let others=NSRunningApplication.runningApplications(withBundleIdentifier:bid).filter{$0.processIdentifier != me}

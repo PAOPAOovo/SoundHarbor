@@ -178,6 +178,54 @@ export const bilibiliProvider: any = {
     return { items, hasMore: items.length >= 20 }
   },
   async playlistDetail(id: string, offset = 0, limit = 20) {
+    if (id.startsWith('bvid:')) {
+      const bvid = id.slice(5).split(':')[0]
+      const { json: view } = await biliFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, true)
+      const data = view?.data
+      if (!data) return { tracks: [], hasMore: false }
+      const owner = String(data.owner?.name || 'UP主')
+      const albumTitle = stripHtml(data.title || 'B站合集')
+      const cover = httpsUrl(data.pic)
+      const pages = Array.isArray(data.pages) ? data.pages : []
+      if (pages.length > 1) {
+        const tracks = pages.map((p: any, idx: number) => ({
+          id: `${bvid}:${p.cid}`,
+          source: 'bilibili',
+          title: `P${p.page || idx + 1} ${stripHtml(p.part || albumTitle)}`,
+          artist: owner,
+          album: albumTitle,
+          cover,
+          duration: Number(p.duration) || 0,
+        }))
+        return { tracks, hasMore: false }
+      }
+      const sections = data.ugc_season?.sections || []
+      const eps = sections.flatMap((sec: any) => Array.isArray(sec.episodes) ? sec.episodes : [])
+      if (eps.length > 1) {
+        const tracks = eps.filter((ep: any) => ep.bvid && ep.cid).map((ep: any) => ({
+          id: `${ep.bvid}:${ep.cid}`,
+          source: 'bilibili',
+          title: stripHtml(ep.title || ep.arc?.title || albumTitle),
+          artist: owner,
+          album: stripHtml(data.ugc_season?.title || albumTitle),
+          cover: httpsUrl(ep.arc?.pic || data.pic),
+          duration: Number(ep.arc?.duration || ep.page?.duration) || 0,
+        }))
+        return { tracks, hasMore: false }
+      }
+      return {
+        tracks: [{
+          id: data.cid ? `${bvid}:${data.cid}` : bvid,
+          source: 'bilibili',
+          title: albumTitle,
+          artist: owner,
+          album: '哔哩哔哩',
+          cover,
+          duration: Number(data.duration) || 0,
+        }],
+        hasMore: false,
+      }
+    }
     const page = Math.floor(offset / 20) + 1
     const { json } = await biliFetch(
       `https://api.bilibili.com/x/v3/fav/resource/list?media_id=${encodeURIComponent(id)}&pn=${page}&ps=20`,
@@ -195,9 +243,13 @@ export const bilibiliProvider: any = {
     }))
     return { tracks, hasMore: Boolean(json?.data?.has_more) }
   },
-  async songSource(bvid: string) {
-    const { json: view } = await biliFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, true)
-    const cid = view?.data?.cid
+  async songSource(rawId: string) {
+    const [bvid, explicitCid] = String(rawId).split(':')
+    let cid = explicitCid
+    if (!cid) {
+      const { json: view } = await biliFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, true)
+      cid = view?.data?.cid ? String(view.data.cid) : ''
+    }
     if (!cid) throw Error('未找到该视频音频信息')
     const { json: play } = await biliFetch(
       `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(bvid)}&cid=${cid}&fnval=16&qn=80`,

@@ -156,6 +156,7 @@ struct AccountPage:View {
 struct PreferencesPanel:View{
     @EnvironmentObject var lib:Library
     @State private var checking=false
+    @State private var cacheSize=""
     @State private var version="内置华为音源 "+SourcePackage.version+"（32 MB 大歌单支持）"
     @Environment(\.dismiss) var dismiss
     var body:some View{
@@ -200,6 +201,28 @@ struct PreferencesPanel:View{
                 Spacer()
                 Toggle("",isOn:$lib.menuBarLyrics).labelsHidden().toggleStyle(.switch)
             }
+            HStack{
+                VStack(alignment:.leading,spacing:2){
+                    Text("歌词字体").font(.system(size:14,weight:.medium))
+                    Text("播放页歌词采用原生高分渲染，支持楷体、宋体与系统默认").font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(2)
+                }
+                Spacer()
+                Picker("歌词字体",selection:$lib.lyricFont){
+                    ForEach(LyricFontStyle.allCases){f in Text(f.title).tag(f)}
+                }.labelsHidden().pickerStyle(.segmented).frame(width:192)
+            }
+            HStack{
+                VStack(alignment:.leading,spacing:2){
+                    Text("本地缓存").font(.system(size:14,weight:.medium))
+                    Text("在线流式播放不存歌曲文件，仅缓存少量封面图（上限 80 MB · 当前 \(cacheSize.isEmpty ? "计算中…" : cacheSize)）").font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(2)
+                }
+                Spacer()
+                Button("清理缓存"){
+                    lib.clearLocalCache()
+                    cacheSize=lib.cacheUsageText()
+                }.buttonStyle(ActionStyle())
+            }
+            .onAppear{ cacheSize=lib.cacheUsageText() }
             Divider()
             HStack{
                 VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}

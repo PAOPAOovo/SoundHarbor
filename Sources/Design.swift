@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import ImageIO
 
 func adaptive(_ day:UInt32,_ night:UInt32)->Color{
     Color(nsColor:NSColor(name:nil){appearance in
@@ -62,24 +64,131 @@ struct SourcePill:View{
     }
 }
 
-struct Cover:View {
+final class CoverCache:@unchecked Sendable {
+    static let shared = CoverCache()
+    private let mem = NSCache<NSString, NSImage>()
+    private let lock = NSLock()
+    private var inflight = [String: Task<NSImage?, Never>]()
+
+    private init() {
+        mem.countLimit = 320
+        mem.totalCostLimit = 40 * 1024 * 1024
+    }
+
+    func normalizedURL(_ raw: String, pixelSize: Int) -> URL? {
+        var s = raw.replacingOccurrences(of: "http://", with: "https://")
+        guard !s.isEmpty else { return nil }
+        if pixelSize <= 220 {
+            if s.contains("music.126.net") {
+                if let q = s.range(of: "?param=") { s = String(s[..<q.lowerBound]) + "?param=160y160" }
+                else if !s.contains("?") { s += "?param=160y160" }
+            } else if s.contains("y.gtimg.cn") {
+                s = s.replacingOccurrences(of: "T002R800x800M000", with: "T002R150x150M000")
+                    .replacingOccurrences(of: "T002R500x500M000", with: "T002R150x150M000")
+                    .replacingOccurrences(of: "T002R300x300M000", with: "T002R150x150M000")
+            }
+        }
+        return URL(string: s)
+    }
+
+    func cached(_ raw: String, pixelSize: Int) -> NSImage? {
+        let key = "\(pixelSize)|\(raw)" as NSString
+        return mem.object(forKey: key)
+    }
+
+    func load(_ raw: String, pixelSize: Int) async -> NSImage? {
+        let keyStr = "\(pixelSize)|\(raw)"
+        let key = keyStr as NSString
+        if let hit = mem.object(forKey: key) { return hit }
+        guard let url = normalizedURL(raw, pixelSize: pixelSize) else { return nil }
+
+        let task: Task<NSImage?, Never> = {
+            lock.lock()
+            defer { lock.unlock() }
+            if let existing = inflight[keyStr] { return existing }
+            let t = Task.detached(priority: .utility) { () -> NSImage? in
+                guard let (data, _) = try? await URLSession.shared.data(from: url), !data.isEmpty else { return nil }
+                return Self.downsample(data: data, maxPixelSize: pixelSize)
+            }
+            inflight[keyStr] = t
+            return t
+        }()
+
+        let img = await task.value
+        lock.lock()
+        inflight.removeValue(forKey: keyStr)
+        lock.unlock()
+
+        if let img {
+            let cost = max(1, pixelSize * pixelSize * 4)
+            mem.setObject(img, forKey: key, cost: cost)
+        }
+        return img
+    }
+
+    func clear() {
+        mem.removeAllObjects()
+    }
+
+    private static func downsample(data: Data, maxPixelSize: Int) -> NSImage? {
+        let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithData(data as CFData, opts as CFDictionary) else {
+            return NSImage(data: data)
+        }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize)
+        ]
+        if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) {
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        }
+        return NSImage(data: data)
+    }
+}
+
+struct Cover:View, Equatable {
     var url:String?
     var radius:CGFloat=8
+    var pixelSize:Int=200
+
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.url == rhs.url && lhs.radius == rhs.radius && lhs.pixelSize == rhs.pixelSize
+    }
+
+    @State private var loaded:NSImage?
+    @State private var loadedURL:String?
+
     var body:some View{
+        let immediate:NSImage? = {
+            if let u = url, !u.isEmpty {
+                if loadedURL == u, let img = loaded { return img }
+                return CoverCache.shared.cached(u, pixelSize: pixelSize)
+            }
+            return nil
+        }()
         Color.clear.aspectRatio(1,contentMode:.fit).overlay{
-            AsyncImage(url:url.flatMap{URL(string:$0.replacingOccurrences(of:"http://",with:"https://"))}){phase in
-                if let img=phase.image {
-                    img.resizable().scaledToFill()
-                }else{
-                    ZStack{
-                        LinearGradient(colors:[selectedBG,sidebarBG],startPoint:.topLeading,endPoint:.bottomTrailing)
-                        Image(systemName:"music.note").font(.title3).foregroundStyle(.tertiary)
-                    }
+            if let img = immediate {
+                Image(nsImage:img).resizable().scaledToFill()
+            }else{
+                ZStack{
+                    LinearGradient(colors:[selectedBG,sidebarBG],startPoint:.topLeading,endPoint:.bottomTrailing)
+                    Image(systemName:"music.note").font(.title3).foregroundStyle(.tertiary)
                 }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius:radius,style:.continuous))
         .overlay(RoundedRectangle(cornerRadius:radius,style:.continuous).stroke(subtleBorder,lineWidth:0.8))
+        .task(id:url) {
+            guard let u = url, !u.isEmpty else { loaded = nil; loadedURL = nil; return }
+            if let hit = CoverCache.shared.cached(u, pixelSize: pixelSize) {
+                loaded = hit; loadedURL = u; return
+            }
+            if let img = await CoverCache.shared.load(u, pixelSize: pixelSize) {
+                loaded = img; loadedURL = u
+            }
+        }
     }
 }
 

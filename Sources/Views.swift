@@ -54,6 +54,7 @@ struct Side:View{
                 VStack(alignment:.leading,spacing:3){
                     item("发现音乐","sparkles",.home)
                     item("每日推荐","calendar",.daily)
+                    item("心情漫游","wand.and.stars",.mood)
                     caption("我的音乐")
                     item("我喜欢的","heart",.likes)
                     item("最近播放","clock",.recent)
@@ -230,22 +231,35 @@ struct PageHeading:View{
     }
 }
 
-struct SongRow:View{
-    @EnvironmentObject var lib:Library
+struct SongRow:View, Equatable{
     let t:Track
+    let active:Bool
+    let playing:Bool
+    let liked:Bool
+    let localPlaylistID:String?
+    let isQueue:Bool
+    let lib:Library
     @State private var hover=false
-    var active:Bool{t.key==lib.current?.key}
+
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.t.key == rhs.t.key
+        && lhs.active == rhs.active
+        && lhs.playing == rhs.playing
+        && lhs.liked == rhs.liked
+        && lhs.localPlaylistID == rhs.localPlaylistID
+        && lhs.isQueue == rhs.isQueue
+    }
+
     var browse:Bool{t.source == .apple && !AppleCatalog.enabled}
     var helpText:String {browse ? "在声屿中用 Apple 官方网页查找 · "+(t.region ?? "曲库"):"播放 "+t.title+" · "+t.source.name}
     var trackButton:some View {
         Button{lib.play(t,lib.tracks)}label:{
             HStack(spacing:13){
-                Cover(url:t.cover,radius:8).frame(width:44,height:44)
-                    .shadow(color:.black.opacity(0.08),radius:3,y:1)
+                Cover(url:t.cover,radius:8,pixelSize:120).equatable().frame(width:44,height:44)
                     .overlay{
                         if active || hover{
                             RoundedRectangle(cornerRadius:8,style:.continuous).fill(.black.opacity(0.45))
-                            Image(systemName:active && lib.playing ? "waveform" : (browse ? "globe":"play.fill"))
+                            Image(systemName:active && playing ? "waveform" : (browse ? "globe":"play.fill"))
                                 .font(.system(size:14,weight:.semibold))
                                 .foregroundStyle(.white)
                         }
@@ -281,7 +295,6 @@ struct SongRow:View{
         }.buttonStyle(.plain).help(helpText)
     }
     var body:some View{
-        let liked=lib.likes.contains{$0.key==t.key}
         HStack(spacing:8){
             trackButton
             HStack(spacing:2){
@@ -308,14 +321,16 @@ struct SongRow:View{
             RoundedRectangle(cornerRadius:11,style:.continuous)
                 .stroke(active ? accentInk.opacity(0.22) : (hover ? subtleBorder : Color.clear),lineWidth:0.8)
         )
-        .shadow(color:hover && !active ? .black.opacity(0.035):.clear,radius:4,y:1)
         .onHover{hover=$0}
-        .animation(.easeOut(duration:0.12),value:hover)
         .contextMenu{
             if browse{Button("打开 Apple 官方播放器"){lib.openApple(AppleWeb.target(t))}}
             if t.source == .bilibili {
                 Button("以视频 / MV 模式观看"){lib.openBiliVideo(t)}
                 Button("仅播放音频（听歌模式）"){lib.playAudioOnly(t,lib.tracks)}
+                let baseBvid = t.id.components(separatedBy:":").first ?? t.id
+                Button("展开 B 站分 P / 合集列表"){
+                    lib.go(.list(Mix(id:"bvid:\(baseBvid)",source:.bilibili,name:t.title,cover:t.cover)))
+                }
             }
             Button("搜索其他版本"){lib.go(.search(t.title+" "+t.artist))}
             Button("搜索 "+t.artist){lib.go(.search(t.artist))}
@@ -324,10 +339,10 @@ struct SongRow:View{
                 Button("添加到歌单…"){lib.pendingAddTrack=t}
                 Button("加入播放队列"){lib.add(t)}
             }
-            if case .list(let m)=lib.page,m.id.hasPrefix("local:"){
-                Button("从此歌单移除"){lib.removeTrack(t,fromCustomList:String(m.id.dropFirst(6)))}
+            if let lid = localPlaylistID {
+                Button("从此歌单移除"){lib.removeTrack(t,fromCustomList:lid)}
             }
-            if lib.page == .queue{Button("从队列移除"){lib.queue.removeAll{$0.key==t.key}}}
+            if isQueue{Button("从队列移除"){lib.queue.removeAll{$0.key==t.key}}}
         }
     }
 }
@@ -500,7 +515,8 @@ struct Feed:View {
             $0.name.lowercased().contains(q) || $0.source.name.lowercased().contains(q)
         } : rawMixes
         LazyVStack(alignment:.leading,spacing:0){
-            if lib.huaweiHome{HuaweiHub().padding(.bottom,22)}
+            if lib.page == .mood {MoodRadioPage()}
+            else if lib.huaweiHome{HuaweiHub().padding(.bottom,22)}
             else if home{PageHeading().padding(.bottom,22)}
             else if lib.page != .accounts{
                 HStack(spacing:16){
@@ -550,7 +566,8 @@ struct Feed:View {
                     }
                 }.padding(.bottom,16)
             }
-            if lib.needsPlugin{if !lib.huaweiHome{HuaweiHub()}}
+            if lib.page == .mood { EmptyView() }
+            else if lib.needsPlugin{if !lib.huaweiHome{HuaweiHub()}}
             else if lib.page == .accounts{AccountPage()}
             else{
                 if lib.page.op=="search" || lib.page == .likes || lib.page == .recent || lib.page == .daily || lib.page == .mine {
@@ -626,8 +643,13 @@ struct Feed:View {
                                         .font(.system(size:12.5)).foregroundStyle(secondaryInk).padding(.bottom,10)
                                 }
                                 Rectangle().fill(hairline).frame(height:1).padding(.bottom,6)
+                                let curKey=lib.current?.key
+                                let isPlaying=lib.playing
+                                let likedSet=lib.likedKeys
                                 LazyVStack(spacing:3){
-                                    ForEach(tracks,id:\.key){t in SongRow(t:t)}
+                                    ForEach(tracks,id:\.key){t in
+                                        SongRow(t:t,active:t.key==curKey,playing:isPlaying,liked:likedSet.contains(t.key),localPlaylistID:nil,isQueue:false,lib:lib).equatable()
+                                    }
                                 }
                                 if lib.more && lib.loaders.isEmpty {
                                     Button("加载更多"){lib.refresh(append:true)}.buttonStyle(ActionStyle()).frame(maxWidth:.infinity).padding(.top,20)
@@ -709,8 +731,18 @@ struct Feed:View {
                         .foregroundStyle(secondaryInk)
                         .padding(.horizontal,12).padding(.bottom,6)
                         Rectangle().fill(hairline).frame(height:1).padding(.bottom,6)
+                        let curKey=lib.current?.key
+                        let isPlaying=lib.playing
+                        let likedSet=lib.likedKeys
+                        let localID:String? = {
+                            if case .list(let m)=lib.page, m.id.hasPrefix("local:") { return String(m.id.dropFirst(6)) }
+                            return nil
+                        }()
+                        let isQ = lib.page == .queue
                         LazyVStack(spacing:3){
-                            ForEach(tracks,id:\.key){t in SongRow(t:t)}
+                            ForEach(tracks,id:\.key){t in
+                                SongRow(t:t,active:t.key==curKey,playing:isPlaying,liked:likedSet.contains(t.key),localPlaylistID:localID,isQueue:isQ,lib:lib).equatable()
+                            }
                         }
                     }
                     if lib.more && lib.loaders.isEmpty {
@@ -770,10 +802,24 @@ struct Feed:View {
     }
 }
 
-struct PlayerBar:View{
-    @EnvironmentObject var lib:Library
+private struct PlayerScrubber:View {
+    @ObservedObject var playbackClock:PlaybackClock
+    let onSeek:(Double)->Void
     @State private var moving=false
     @State private var pos=0.0
+    var body:some View {
+        HStack(spacing:8){
+            Text(clock(moving ? pos:playbackClock.time)).frame(width:34,alignment:.trailing)
+            Slider(value:Binding(get:{moving ? pos : min(playbackClock.time,max(1,playbackClock.duration))},set:{pos=$0}),in:0...max(1,playbackClock.duration)){edit in
+                moving=edit;if !edit{onSeek(pos)}
+            }.controlSize(.mini).disabled(playbackClock.duration<=0)
+            Text(clock(playbackClock.duration)).frame(width:34,alignment:.leading)
+        }.font(.system(size:10.5).monospacedDigit()).foregroundStyle(secondaryInk)
+    }
+}
+
+struct PlayerBar:View{
+    @EnvironmentObject var lib:Library
     @State private var coverHover=false
     var body:some View{
         HStack(spacing:20){
@@ -835,13 +881,7 @@ struct PlayerBar:View{
                     IconButton("forward.end.fill","下一首",size:16){lib.skip(1)}.disabled(lib.queue.isEmpty)
                     IconButton(lib.repeatOne ? "repeat.1":"repeat","单曲循环",lib.repeatOne,size:14){lib.repeatOne.toggle()}
                 }
-                HStack(spacing:8){
-                    Text(clock(moving ? pos:lib.time)).frame(width:34,alignment:.trailing)
-                    Slider(value:Binding(get:{moving ? pos : min(lib.time,max(1,lib.duration))},set:{pos=$0}),in:0...max(1,lib.duration)){edit in
-                        moving=edit;if !edit{lib.seek(pos)}
-                    }.controlSize(.mini).disabled(lib.duration<=0)
-                    Text(clock(lib.duration)).frame(width:34,alignment:.leading)
-                }.font(.system(size:10.5).monospacedDigit()).foregroundStyle(secondaryInk)
+                PlayerScrubber(playbackClock:lib.playbackClock){ lib.seek($0) }
             }.frame(maxWidth:.infinity)
             HStack(spacing:8){
                 Spacer()

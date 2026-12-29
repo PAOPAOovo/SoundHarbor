@@ -11,7 +11,7 @@ struct LocalPlaylist:Codable,Identifiable,Hashable {
     var asMix:Mix {Mix(id:"local:\(id)",source:.netease,name:name,cover:cover)}
 }
 enum Page:Equatable {
-    case home, search(String), likes,recent,queue,accounts,mine,daily,list(Mix),artist(Artist),appleWeb,biliVideo(Track)
+    case home, search(String), likes,recent,queue,accounts,mine,daily,mood,list(Mix),artist(Artist),appleWeb,biliVideo(Track)
     var title:String {
         switch self {
         case .home:return "发现音乐"
@@ -24,6 +24,7 @@ enum Page:Equatable {
         case .accounts:return "平台账号"
         case .mine:return "我的歌单"
         case .daily:return "每日推荐"
+        case .mood:return "心情漫游"
         case let .list(l):return l.name
         case let .artist(a):return a.name
         }
@@ -53,7 +54,12 @@ func clock(_ sec:Double)->String {
     let t=Int(sec)
     return String(format:"%d:%02d",t/60,t%60)
 }
+@MainActor final class PlaybackClock:ObservableObject {
+    @Published var time=0.0
+    @Published var duration=0.0
+}
 @MainActor final class Library:ObservableObject {
+    let playbackClock=PlaybackClock()
     let catalog=Catalog()
     let appleWeb=AppleWeb()
     let biliWeb=BiliWeb()
@@ -65,6 +71,12 @@ func clock(_ sec:Double)->String {
     @Published var checkingUpdate=false
     @Published var lyrics=[LyricLine]()
     @Published var lyricsLoading=false
+    @Published var lyricOffset=0.0
+    private var lyricOffsets=[String:Double]()
+    @Published var moodTracks=[Track]()
+    @Published var moodLoading=false
+    @Published var moodHeadline=""
+    private var moodTask:Task<Void,Never>?
     private var lyricsCache=[String:[LyricLine]]()
     private var lyricsTask:Task<Void,Never>?
     func openApple(_ url:URL?=nil){
@@ -155,7 +167,8 @@ func clock(_ sec:Double)->String {
     @Published var results=[Service:Reply]()
     @Published var errors=[Service:String]()
     @Published var loaders=Set<Service>()
-    @Published var likes=[Track]()
+    @Published var likes=[Track]() {didSet{likedKeys=Set(likes.map(\.key))}}
+    private(set) var likedKeys=Set<String>()
     @Published var savedMixes=[Mix]()
     @Published var customLists=[LocalPlaylist]()
     @Published var pendingAddTrack:Track?
@@ -164,12 +177,139 @@ func clock(_ sec:Double)->String {
     @Published var current:Track?
     @Published var playing=false
     @Published var preparing=false
-    @Published var time=0.0
-    @Published var duration=0.0
+    var time:Double {
+        get { playbackClock.time }
+        set { if abs(playbackClock.time - newValue) > 0.005 || newValue == 0 { playbackClock.time = newValue } }
+    }
+    var duration:Double {
+        get { playbackClock.duration }
+        set { if abs(playbackClock.duration - newValue) > 0.01 || newValue == 0 { playbackClock.duration = newValue } }
+    }
+    func cacheUsageText()->String {
+        var total = Int64(URLCache.shared.currentDiskUsage)
+        let tmp = FileManager.default.temporaryDirectory
+        if let items = try? FileManager.default.contentsOfDirectory(at:tmp, includingPropertiesForKeys:[.fileSizeKey]) {
+            for u in items where u.lastPathComponent.hasPrefix("sh-") || u.lastPathComponent.hasPrefix("SoundHarbor-") {
+                if let sz = try? u.resourceValues(forKeys:[.fileSizeKey]).fileSize { total += Int64(sz) }
+            }
+        }
+        return ByteCountFormatter.string(fromByteCount:total, countStyle:.file)
+    }
+    func clearLocalCache() {
+        CoverCache.shared.clear()
+        URLCache.shared.removeAllCachedResponses()
+        let tmp = FileManager.default.temporaryDirectory
+        if let items = try? FileManager.default.contentsOfDirectory(at:tmp, includingPropertiesForKeys:nil) {
+            for u in items where u.lastPathComponent.hasPrefix("sh-") || u.lastPathComponent.hasPrefix("SoundHarbor-") {
+                try? FileManager.default.removeItem(at:u)
+            }
+        }
+        notify("已清理本地封面与临时缓存")
+    }
+    func generateMoodMix(preset:MoodPreset, customNote:String, profile:TasteProfile) {
+        moodTask?.cancel()
+        let ready = sources.filter { $0 != .apple && $0 != .bilibili }
+        guard !ready.isEmpty else { moodTracks=[]; moodLoading=false; return }
+        moodLoading = true
+        let custom = customNote.trimmingCharacters(in:.whitespacesAndNewlines)
+        let parsed = custom.isEmpty ? nil : TasteProfile.parseCustomMood(custom)
+        let moodLabel = parsed?.label ?? preset.title
+        let moodTags = parsed?.keywords ?? preset.searchTags
+        let pickedTag = moodTags.randomElement() ?? preset.searchTags[0]
+        let topArtists = Array(profile.topArtists.shuffled().prefix(3))
+        let recentKeys = profile.recentKeys
+
+        moodTask = Task {
+            defer { moodLoading = false }
+            var tastePool = [Track]()
+            var moodPool = [Track]()
+
+            await withTaskGroup(of:([Track], Bool).self) { group in
+                // 1) Mood discovery across up to 2 ready platforms (curated playlist + mood search)
+                for svc in ready.prefix(2) {
+                    group.addTask {
+                        var found = [Track]()
+                        if let res = try? await self.catalog.request(svc, "search", pickedTag) {
+                            if let pl = res.playlists?.prefix(4).randomElement(),
+                               let plTracks = try? await self.catalog.request(svc, "playlist", pl.id).tracks,
+                               !plTracks.isEmpty {
+                                found.append(contentsOf: plTracks.shuffled().prefix(16))
+                            }
+                            if let sTracks = res.tracks, !sTracks.isEmpty {
+                                found.append(contentsOf: sTracks.shuffled().prefix(10))
+                            }
+                        }
+                        return (found, false)
+                    }
+                }
+
+                // 2) Taste-personalized discovery using user's top artists + mood modifier
+                if !topArtists.isEmpty {
+                    for (idx, artist) in topArtists.prefix(2).enumerated() {
+                        let svc = ready[idx % ready.count]
+                        let q = custom.isEmpty ? "\(artist) \(preset.artistModifier)" : artist
+                        group.addTask {
+                            var found = [Track]()
+                            if let res = try? await self.catalog.request(svc, "search", q),
+                               let sTracks = res.tracks, !sTracks.isEmpty {
+                                found.append(contentsOf: sTracks.shuffled().prefix(12))
+                            } else if let res = try? await self.catalog.request(svc, "search", artist),
+                                      let sTracks = res.tracks {
+                                found.append(contentsOf: sTracks.shuffled().prefix(12))
+                            }
+                            return (found, true)
+                        }
+                    }
+                }
+
+                for await (list, isTaste) in group {
+                    if isTaste { tastePool.append(contentsOf: list) }
+                    else { moodPool.append(contentsOf: list) }
+                }
+            }
+
+            guard !Task.isCancelled else { return }
+
+            // Deduplicate by normalized (title + primary artist), prioritize fresh tracks over recently played
+            var seen = Set<String>()
+            @MainActor func dedup(_ list:[Track]) -> [Track] {
+                var fresh = [Track]()
+                var heard = [Track]()
+                for t in list {
+                    let normT = Self.stripMeta(t.title).lowercased().filter { $0.isLetter || $0.isNumber }
+                    let normA = (t.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first ?? t.artist).lowercased().filter { $0.isLetter || $0.isNumber }
+                    let sig = "\(normT)|\(normA)"
+                    guard !normT.isEmpty, seen.insert(sig).inserted else { continue }
+                    if recentKeys.contains(t.key) { heard.append(t) } else { fresh.append(t) }
+                }
+                return fresh.shuffled() + heard.shuffled()
+            }
+
+            let tasteClean = dedup(tastePool)
+            let moodClean = dedup(moodPool)
+            // Interleave ~60% taste-matched + ~40% mood discovery
+            var merged = [Track]()
+            var ti = 0, mi = 0
+            while merged.count < 28 && (ti < tasteClean.count || mi < moodClean.count) {
+                if ti < tasteClean.count { merged.append(tasteClean[ti]); ti += 1 }
+                if merged.count < 28 && ti < tasteClean.count && !moodClean.isEmpty {
+                    // 2 taste : 1-2 mood ratio when taste exists
+                    if merged.count % 3 == 1 { merged.append(tasteClean[ti]); ti += 1 }
+                }
+                if merged.count < 28 && mi < moodClean.count { merged.append(moodClean[mi]); mi += 1 }
+            }
+
+            moodTracks = merged
+            moodHeadline = topArtists.isEmpty
+                ? "「\(moodLabel)」跨平台精选"
+                : "「\(moodLabel)」× 你的常听品味"
+        }
+    }
     @Published var quality="exhigh"
     @Published var mixMode:MixMode = .smart {didSet{prefs.set(mixMode.rawValue,forKey:"mixMode");if mixMode == .off{cancelPrefetch();cancelCrossfade()}}}
     @Published var syncHistory=true {didSet{prefs.set(syncHistory,forKey:"syncHistory")}}
     @Published var menuBarLyrics=true {didSet{prefs.set(menuBarLyrics,forKey:"menuBarLyrics");menuBar.setEnabled(menuBarLyrics)}}
+    @Published var lyricFont:LyricFontStyle = .system {didSet{prefs.set(lyricFont.rawValue,forKey:"lyricFont-v2")}}
     let menuBar=MenuBarLyrics()
     @Published var mixingBadge=""
     @Published var volume=0.78 {didSet{if !crossfadeActive{player.volume=Float(volume)};prefs.set(volume,forKey:"volume")}}
@@ -211,6 +351,7 @@ func clock(_ sec:Double)->String {
         case .likes:list=likes
         case .recent:list=recent
         case .queue:list=queue
+        case .mood:return moodTracks
         case .list(let m) where m.id.hasPrefix("local:"):
             let lid=String(m.id.dropFirst(6))
             return customLists.first(where:{$0.id==lid})?.tracks ?? []
@@ -233,6 +374,8 @@ func clock(_ sec:Double)->String {
             if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
             if prefs.object(forKey:"syncHistory") != nil {syncHistory=prefs.bool(forKey:"syncHistory")}
             if prefs.object(forKey:"menuBarLyrics") != nil {menuBarLyrics=prefs.bool(forKey:"menuBarLyrics")}
+            if let raw=prefs.string(forKey:"lyricFont-v2"),let lf=LyricFontStyle(rawValue:raw){lyricFont=lf}
+            if let dict=prefs.dictionary(forKey:"lyric-offsets-v1") as? [String:Double]{lyricOffsets=dict}
             kuwoEnabled=prefs.bool(forKey:"kuwo-v1")
             appleWebEnabled=prefs.bool(forKey:"apple-web-v1")
             biliVideoMode=prefs.bool(forKey:"bili-video-mode")
@@ -495,7 +638,19 @@ func clock(_ sec:Double)->String {
                     guard playID==id else{return}
                     level="MusicKit"
                 }else{
-                    let resolved=try await resolvePlayable(t,quality:quality)
+                    var playTarget=t
+                    if t.source == .bilibili, !t.id.contains(":"), (t.duration ?? 0) >= 600 {
+                        if let parts=try? await catalog.request(.bilibili,"playlist","bvid:\(t.id)").tracks,
+                           parts.count > 1 {
+                            guard playID==id else{return}
+                            playTarget=parts[0]
+                            queue=parts
+                            current=playTarget
+                            duration=playTarget.duration ?? 0
+                            notify("已展开 B 站合集共 \(parts.count) 首分 P，可在队列切换任意曲目")
+                        }
+                    }
+                    let resolved=try await resolvePlayable(playTarget,quality:quality)
                     guard playID==id else{return}
                     if resolved.switched {
                         let replaced=resolved.track
@@ -638,8 +793,99 @@ func clock(_ sec:Double)->String {
             throw primaryError
         }
     }
+    func adjustLyricOffset(_ delta:Double) {
+        let next = max(-30.0, min(30.0, ((lyricOffset + delta) * 10).rounded() / 10))
+        lyricOffset = next
+        if let k = current?.key {
+            if abs(next) < 0.05 { lyricOffsets.removeValue(forKey:k) }
+            else { lyricOffsets[k] = next }
+            prefs.set(lyricOffsets, forKey:"lyric-offsets-v1")
+        }
+    }
+    func resetLyricOffset() {
+        lyricOffset = 0
+        if let k = current?.key {
+            lyricOffsets.removeValue(forKey:k)
+            prefs.set(lyricOffsets, forKey:"lyric-offsets-v1")
+        }
+    }
+    private static func cleanBiliTitle(_ raw:String) -> String {
+        var s = raw
+        // If 《歌名》 is present, prefer the content inside guillemets
+        if let r1 = s.range(of:"《"), let r2 = s.range(of:"》", range:r1.upperBound..<s.endIndex) {
+            let inner = String(s[r1.upperBound..<r2.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
+            if inner.count >= 1 { s = inner }
+        }
+        // Strip leading P1 / P12 / 01. / 12、
+        s = s.replacingOccurrences(of:#"^\s*(?:[Pp]\d+[\s._-]*|\d{1,3}[\s.、_-]+)"#, with:"", options:.regularExpression)
+        // Strip bracketed metadata 【...】 [...] (...) （...）
+        s = s.replacingOccurrences(of:#"[\[\(（【][^\]\)）】]*[\]\)）】]"#, with:" ", options:.regularExpression)
+        // Strip common video noise words
+        for noise in ["无损音质","高音质","动态歌词","歌词版","纯享版","完整版","官方MV","官方","Hi-Res","FLAC","4K","1080P","60帧","MV","mv","Live","live","现场版","合集","精选","100首","50首"] {
+            s = s.replacingOccurrences(of:noise, with:" ")
+        }
+        s = s.replacingOccurrences(of:#"[\s/_|·•—–-]+"#, with:" ", options:.regularExpression)
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        return s.isEmpty ? raw : s
+    }
+    private static func scoreBiliLyricCandidate(origin:Track, cleanTitle:String, candidate:Track) -> Int {
+        let ct = cleanTitle.lowercased().filter { $0.isLetter || $0.isNumber }
+        let candT = stripMeta(candidate.title).lowercased().filter { $0.isLetter || $0.isNumber }
+        guard !ct.isEmpty, !candT.isEmpty else { return 0 }
+        var score = 0
+        if ct == candT { score += 70 }
+        else if ct.contains(candT) || candT.contains(ct) { score += 48 }
+        else { return 0 }
+
+        // Check if candidate's artist appears in Bilibili video title or collection album name
+        let context = (origin.title + " " + (origin.album ?? "")).lowercased()
+        let candArtist = (candidate.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first ?? candidate.artist)
+            .trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        if candArtist.count >= 2 && context.contains(candArtist) { score += 35 }
+
+        // Duration similarity bonus
+        if let d1 = origin.duration, let d2 = candidate.duration, d1 > 20, d2 > 20 {
+            let diff = abs(d1 - d2)
+            if diff <= 5 { score += 25 }
+            else if diff <= 15 { score += 12 }
+            else if diff > 60 { score -= 25 }
+        }
+        // Prefer studio versions over covers/DJ/remix
+        let lowerCand = candidate.title.lowercased()
+        for bad in ["dj","remix","翻唱","伴奏","纯音乐","live","铃声"] {
+            if lowerCand.contains(bad) && !origin.title.lowercased().contains(bad) { score -= 35 }
+        }
+        return score
+    }
+    func manualMatchLyrics(keyword:String) {
+        let kw = keyword.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !kw.isEmpty, let t = current else { return }
+        let key = t.key
+        lyricsTask?.cancel()
+        lyricsLoading = true
+        lyricsTask = Task {
+            defer { if self.current?.key == key { self.lyricsLoading = false } }
+            for alt in [Service.netease, .qq] {
+                if let hits = try? await catalog.request(alt, "search", kw).tracks, !hits.isEmpty {
+                    for cand in hits.prefix(5) {
+                        if let found = try? await catalog.request(alt, "lyrics", cand.id, track:cand).lyrics, !found.isEmpty {
+                            guard !Task.isCancelled else { return }
+                            lyricsCache[key] = found
+                            if self.current?.key == key {
+                                self.lyrics = found
+                                self.notify("已匹配歌词：\(cand.title) - \(cand.artist)")
+                            }
+                            return
+                        }
+                    }
+                }
+            }
+            if self.current?.key == key { self.notify("未找到“\(kw)”的同步歌词，试试只输入歌名") }
+        }
+    }
     func loadLyrics(for t:Track){
         lyricsTask?.cancel()
+        lyricOffset = lyricOffsets[t.key] ?? 0.0
         if let cached=lyricsCache[t.key]{lyrics=cached;lyricsLoading=false;return}
         lyrics=[];lyricsLoading=true
         guard t.source != .apple else{lyricsLoading=false;return}
@@ -649,18 +895,58 @@ func clock(_ sec:Double)->String {
             do{
                 var lines=(try? await catalog.request(t.source,"lyrics",t.id,track:t).lyrics) ?? []
                 try Task.checkCancellation()
+                // Smart Bilibili title-based lyric matching (ignores UP主 uploader name, uses cleaned title + album artist hint)
+                if t.source == .bilibili && lines.isEmpty {
+                    let cleanTitle = Self.cleanBiliTitle(t.title)
+                    let albumClean = Self.cleanBiliTitle(t.album ?? "")
+                    // Try clean title first, then clean title + short album hint if needed
+                    var queries = [cleanTitle]
+                    if !albumClean.isEmpty && albumClean != cleanTitle && cleanTitle.count <= 6 {
+                        queries.insert(cleanTitle + " " + String(albumClean.prefix(8)), at:0)
+                    }
+                    outer: for q in queries {
+                        for alt in [Service.netease, .qq] {
+                            if let hits = try? await catalog.request(alt, "search", q).tracks, !hits.isEmpty {
+                                let ranked = hits.prefix(12)
+                                    .map { (Self.scoreBiliLyricCandidate(origin:t, cleanTitle:cleanTitle, candidate:$0), $0) }
+                                    .filter { $0.0 >= 40 }
+                                    .sorted { $0.0 > $1.0 }
+                                for (_, best) in ranked.prefix(3) {
+                                    if let altLines = try? await catalog.request(alt, "lyrics", best.id, track:best).lyrics,
+                                       !altLines.isEmpty {
+                                        lines = altLines
+                                        break outer
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 // If primary platform returned no lyrics, gracefully fetch synced lyrics from NetEase or QQ.
-                if lines.isEmpty {
+                // Also, if primary platform only returned line-level LRC without per-word KTV timestamps,
+                // try enriching with NetEase official YRC when an exact studio match (same song + duration within 2.5s) exists.
+                let hasWords = lines.contains { !($0.words ?? []).isEmpty }
+                if t.source != .bilibili && (lines.isEmpty || (!hasWords && t.source != .netease)) {
                     let baseTitle=Self.stripMeta(t.title)
                     let firstArtist=t.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first?.trimmingCharacters(in:.whitespaces) ?? t.artist
                     let kw=(baseTitle.isEmpty ? t.title : baseTitle)+" "+firstArtist
-                    for alt in [Service.netease, .qq] where alt != t.source {
+                    let targets:[Service] = lines.isEmpty ? [.netease, .qq] : [.netease]
+                    for alt in targets where alt != t.source {
                         if let hits=try? await catalog.request(alt,"search",kw).tracks {
-                            if let best=hits.prefix(10).map({(Self.matchScore(origin:t,candidate:$0),$0)}).filter({$0.0>=40}).max(by:{$0.0<$1.0})?.1,
-                               let altLines=try? await catalog.request(alt,"lyrics",best.id,track:best).lyrics,
-                               !altLines.isEmpty {
-                                lines=altLines
-                                break
+                            let minScore = lines.isEmpty ? 40 : 80
+                            if let best=hits.prefix(10).map({(Self.matchScore(origin:t,candidate:$0),$0)}).filter({$0.0>=minScore}).max(by:{$0.0<$1.0})?.1 {
+                                let durOK:Bool = {
+                                    guard !lines.isEmpty, let d1=t.duration, let d2=best.duration, d1>30, d2>30 else { return true }
+                                    return abs(d1 - d2) <= 2.5
+                                }()
+                                if durOK,
+                                   let altLines=try? await catalog.request(alt,"lyrics",best.id,track:best).lyrics,
+                                   !altLines.isEmpty {
+                                    if lines.isEmpty || altLines.contains(where:{ !($0.words ?? []).isEmpty }) {
+                                        lines=altLines
+                                        break
+                                    }
+                                }
                             }
                         }
                     }
@@ -763,7 +1049,7 @@ func clock(_ sec:Double)->String {
         if isApple && AppleCatalog.authorized{apple.playbackTime=t}
         else{
             cancelCrossfade()
-            player.seek(to:CMTime(seconds:t,preferredTimescale:600))
+            player.seek(to:CMTime(seconds:t,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)
         }
         time=t
     }
