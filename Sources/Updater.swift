@@ -95,6 +95,7 @@ enum AppUpdater {
     private var session:URLSession?
     private var downloadTask:URLSessionDownloadTask?
     private var continuation:CheckedContinuation<URL, Error>?
+    private var dlStartTime:Date = Date()
 
     func cancel() {
         downloadTask?.cancel()
@@ -124,14 +125,14 @@ enum AppUpdater {
         try? FileManager.default.removeItem(at:tmpDMG)
 
         do {
-            // 1. Download DMG with live progress
-            let downloaded = try await downloadFile(from:dmgURL)
+            // 1. Download DMG with multi-mirror fallback (CN mirrors + GitHub direct)
+            let downloaded = try await downloadWithMirrors(dmgURL)
             try FileManager.default.moveItem(at:downloaded, to:tmpDMG)
 
-            // 2. Quietly mount DMG
+            // 2. Quietly & instantly mount DMG (-noverify -noautoopen -readonly prevents hang)
             status = "正在校验安装包…"
             try FileManager.default.createDirectory(at:mountDir, withIntermediateDirectories:true)
-            let mounted = await runShell("/usr/bin/hdiutil", ["attach", tmpDMG.path, "-nobrowse", "-quiet", "-mountpoint", mountDir.path])
+            let mounted = await runShell("/usr/bin/hdiutil", ["attach", tmpDMG.path, "-nobrowse", "-noverify", "-noautoopen", "-readonly", "-quiet", "-mountpoint", mountDir.path])
             guard mounted else { throw Problem("无法挂载下载的安装包，请重试或手动下载") }
 
             let newApp = mountDir.appendingPathComponent("声屿.app")
@@ -195,11 +196,33 @@ enum AppUpdater {
         }
     }
 
+    private func downloadWithMirrors(_ dmgURL:URL) async throws -> URL {
+        let raw = dmgURL.absoluteString
+        let candidates:[URL] = [
+            URL(string:"https://gh-proxy.com/" + raw),
+            URL(string:"https://ghfast.top/" + raw),
+            dmgURL
+        ].compactMap { $0 }
+        var lastError:Error = Problem("下载失败，请稍后重试")
+        for (idx, url) in candidates.enumerated() {
+            status = idx < candidates.count - 1 ? "正在通过加速节点下载…" : "正在从 GitHub 直连下载…"
+            progress = 0
+            dlStartTime = Date()
+            do {
+                return try await downloadFile(from:url)
+            } catch {
+                if (error as NSError).code == NSURLErrorCancelled { throw error }
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
     private func downloadFile(from url:URL) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
             self.continuation = cont
             let cfg = URLSessionConfiguration.ephemeral
-            cfg.timeoutIntervalForRequest = 20
+            cfg.timeoutIntervalForRequest = 15
             cfg.timeoutIntervalForResource = 600
             let sess = URLSession(configuration:cfg, delegate:self, delegateQueue:.main)
             self.session = sess
@@ -213,20 +236,33 @@ enum AppUpdater {
 
     nonisolated func urlSession(_ session:URLSession, downloadTask:URLSessionDownloadTask, didWriteData bytesWritten:Int64, totalBytesWritten:Int64, totalBytesExpectedToWrite:Int64) {
         Task { @MainActor in
+            let elapsed = max(0.2, Date().timeIntervalSince(self.dlStartTime))
+            let mbps = (Double(totalBytesWritten) / 1_048_576.0) / elapsed
             if totalBytesExpectedToWrite > 0 {
                 let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
                 self.progress = min(1.0, max(0.0, p))
                 let doneMB = Double(totalBytesWritten) / 1_048_576.0
                 let totalMB = Double(totalBytesExpectedToWrite) / 1_048_576.0
-                self.status = String(format:"正在下载新版… %.1f / %.1f MB (%d%%)", doneMB, totalMB, Int(p * 100))
+                self.status = String(format:"正在下载新版… %.1f / %.1f MB (%.1f MB/s)", doneMB, totalMB, mbps)
             } else {
                 let doneMB = Double(totalBytesWritten) / 1_048_576.0
-                self.status = String(format:"正在下载新版… %.1f MB", doneMB)
+                self.status = String(format:"正在下载新版… %.1f MB (%.1f MB/s)", doneMB, mbps)
             }
         }
     }
 
     nonisolated func urlSession(_ session:URLSession, downloadTask:URLSessionDownloadTask, didFinishDownloadingTo location:URL) {
+        let statusCode = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath:location.path)[.size] as? Int64) ?? 0
+        guard (200...299).contains(statusCode), fileSize > 1_000_000 else {
+            Task { @MainActor in
+                self.continuation?.resume(throwing:Problem("下载节点返回异常，正在切换节点"))
+                self.continuation = nil
+                self.session?.finishTasksAndInvalidate()
+                self.session = nil
+            }
+            return
+        }
         let safeCopy = FileManager.default.temporaryDirectory.appendingPathComponent("sh-dl-\(UUID().uuidString).dmg")
         do {
             try FileManager.default.moveItem(at:location, to:safeCopy)
@@ -261,6 +297,7 @@ enum AppUpdater {
             let p = Process()
             p.executableURL = URL(fileURLWithPath:exe)
             p.arguments = args
+            p.standardInput = FileHandle.nullDevice
             p.standardOutput = FileHandle.nullDevice
             p.standardError = FileHandle.nullDevice
             do {
