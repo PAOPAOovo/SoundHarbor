@@ -537,30 +537,46 @@ func clock(_ sec:Double)->String {
         guard !oBase.isEmpty,!cBase.isEmpty else{return 0}
         var score=0
         if oTitle==cTitle {score+=60}
-        else if oBase==cBase {score+=50}
-        else if cBase.contains(oBase) || oBase.contains(cBase) {score+=28}
+        else if oBase==cBase {score+=52}
+        else if cBase.contains(oBase) || oBase.contains(cBase) {score+=24}
         else {return 0}
 
+        // Strict original-artist verification: never let a random cover artist replace the original singer.
         let oArt=normText(origin.artist), cArt=normText(candidate.artist)
-        if !oArt.isEmpty,!cArt.isEmpty {
-            if oArt==cArt {score+=45}
-            else if cArt.contains(oArt) || oArt.contains(cArt) {score+=35}
-            else {
-                let oParts=origin.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,， ")).map(normText).filter{!$0.isEmpty}
-                if oParts.contains(where:{cArt.contains($0)}) {score+=25}
-                else {score-=30}
+        let oParts=origin.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).map(normText).filter{!$0.isEmpty}
+        let cParts=candidate.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).map(normText).filter{!$0.isEmpty}
+        if !oArt.isEmpty && !oArt.contains("未知") {
+            if cArt.isEmpty {return 0}
+            if oArt==cArt {
+                score+=55
+            } else if !oParts.isEmpty && oParts.allSatisfy({op in cParts.contains(where:{$0==op})}) {
+                score+=50
+            } else if let primary=oParts.first, cParts.contains(where:{$0==primary}) {
+                score+=42
+            } else if let primary=oParts.first, primary.count>=2, cArt.contains(primary) {
+                score+=32
+            } else {
+                // Wrong artist (likely a cover) -> hard reject!
+                return 0
             }
         }
 
-        let lowOrig=origin.title.lowercased(), lowCand=candidate.title.lowercased()
-        for tag in ["live","伴奏","翻唱","cover","remix","dj","纯音乐","片段","铃声"] {
-            if lowCand.contains(tag) && !lowOrig.contains(tag) {score-=35}
+        // Strongly penalize covers, live versions, remixes, instrumentals, or fan edits unless the origin requested them.
+        let lowOrig=(origin.title+" "+origin.artist+" "+(origin.album ?? "")).lowercased()
+        let lowCand=(candidate.title+" "+candidate.artist+" "+(candidate.album ?? "")).lowercased()
+        let coverTags=["翻唱","cover","remix","dj","伴奏","纯音乐","片段","铃声","女声版","男声版","烟嗓","戏腔","吉他版","钢琴版","唢呐","变速","加速","降调","0.8x","1.2x","版)"]
+        for tag in coverTags {
+            if lowCand.contains(tag) && !lowOrig.contains(tag) {return 0}
+        }
+        let liveTags=["live","现场","演唱会","音乐节","舞台"]
+        for tag in liveTags {
+            if lowCand.contains(tag) && !lowOrig.contains(tag) {score-=32}
         }
         if let od=origin.duration,let cd=candidate.duration,od>30,cd>30 {
             let diff=abs(od-cd)
             if diff<=6 {score+=15}
             else if diff<=15 {score+=6}
-            else if diff>45 {score-=20}
+            else if diff>45 {score-=25}
         }
         return score
     }
@@ -571,13 +587,15 @@ func clock(_ sec:Double)->String {
             let lvl=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""
             return ResolvedStream(track:t,url:u,level:lvl,switched:false)
         }catch let primaryError{
-            let others:[Service]=[.qq,.huawei,.netease,.kugou,.kuwo,.bilibili].filter{s in
+            let others:[Service]=[.huawei,.qq,.netease,.kugou,.kuwo,.bilibili].filter{s in
                 s != t.source && isReady(s)
             }
             guard !others.isEmpty else{throw primaryError}
             let baseTitle=Self.stripMeta(t.title)
-            let keyword=(baseTitle.isEmpty ? t.title : baseTitle)+" "+t.artist
-            var byService=[Service:[(Int,Track)]]()
+            let primaryArtist=t.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first?.trimmingCharacters(in:.whitespaces) ?? t.artist
+            let keyword=(baseTitle.isEmpty ? t.title : baseTitle)+(primaryArtist.isEmpty ? "" : " "+primaryArtist)
+            var scored=[(score:Int,prio:Int,track:Track)]()
+            let priority:[Service:Int]=[.huawei:6,.qq:5,.netease:4,.kugou:3,.kuwo:2,.bilibili:1]
             await withTaskGroup(of:(Service,[Track]).self){group in
                 for s in others {
                     group.addTask{
@@ -589,21 +607,21 @@ func clock(_ sec:Double)->String {
                     var picked=[(Int,Track)]()
                     for cand in list.prefix(15) {
                         let sc=Self.matchScore(origin:t,candidate:cand)
-                        if sc>=45 {picked.append((sc,cand))}
+                        if sc>=65 {picked.append((sc,cand))}
                     }
                     picked.sort{$0.0>$1.0}
-                    if !picked.isEmpty {byService[s]=Array(picked.prefix(2))}
+                    for item in picked.prefix(2) {
+                        scored.append((item.0, priority[s] ?? 0, item.1))
+                    }
                 }
             }
-            // Interleave top candidates across every logged-in platform so one platform's VIP-only results never starve another platform.
-            var ordered=[Track]()
-            let rankedServices=byService.keys.sorted{(byService[$0]?.first?.0 ?? 0) > (byService[$1]?.first?.0 ?? 0)}
-            for round in 0..<2 {
-                for s in rankedServices {
-                    if let list=byService[s], round<list.count {ordered.append(list[round].1)}
-                }
+            // Global best-original-first ranking: highest matchScore wins across ALL platforms (studio original beats live/alt).
+            scored.sort{ a, b in
+                if a.score != b.score {return a.score > b.score}
+                return a.prio > b.prio
             }
-            for cand in ordered {
+            for item in scored {
+                let cand=item.track
                 if let r=try? await catalog.request(cand.source,"play",cand.id,quality:quality,track:cand),
                    let u=r.url.flatMap(URL.init),u.scheme=="https" {
                     let lvl=["lossless":"无损","standard":"标准","exhigh":"极高","higher":"较高"][r.level ?? ""] ?? ""

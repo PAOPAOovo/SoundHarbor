@@ -250,13 +250,61 @@ import WebKit
             }
             guard let loaded else{throw lastError ?? Problem("无法加载该华为音乐歌单")}
             result=loaded
+        }else if op=="artist"{
+            if arg.hasPrefix("name:") {
+                let name=String(arg.dropFirst(5))
+                result=try await rpc.call("source.catalog.search",["query":name,"cursor":cursor,"limit":30])
+            } else {
+                do {
+                    let detail=try await rpc.call("source.catalog.artistDetail",["ref":["kind":"artist","source":"huawei","id":arg]])
+                    let items=detail["tracks"] as? [Fields] ?? []
+                    if !items.isEmpty {
+                        return Reply(tracks:items.compactMap(Self.readTrack),more:false)
+                    }
+                    result=detail
+                } catch {
+                    throw Problem("无法加载该华为音乐艺人歌曲")
+                }
+            }
         }else if op=="search" || op=="home"{
             guard !arg.isEmpty,arg.count<=180 else{throw Problem("请输入较短的歌名或歌手名")}
             result=try await rpc.call("source.catalog.search",["query":arg,"cursor":cursor,"limit":op=="home" ? 10 : 30])
         }else{throw Problem("华为音乐不支持此操作")}
         let next=result["nextCursor"] as? String ?? ""
         let more=op != "home" && result["hasMore"] as? Bool==true && !next.isEmpty && next != cursor
-        let rows=result[op=="playlist" ? "tracks":"items"] as? [Fields] ?? []
-        return Reply(tracks:rows.compactMap(Self.readTrack),more:more,cursor:next)
+        let rows=result[(op=="playlist" || (op=="artist" && !arg.hasPrefix("name:"))) ? "tracks":"items"] as? [Fields] ?? []
+        let parsedTracks=rows.compactMap(Self.readTrack)
+        var parsedArtists:[Artist]?=nil
+        if op=="search" && cursor.isEmpty {
+            var counts=[String:(id:String,name:String,avatar:String?,count:Int)]()
+            for row in rows {
+                let cover=Self.resource(row["coverUrl"])
+                for a in (row["artists"] as? [Fields] ?? []) {
+                    guard let name=(a["name"] as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),
+                          !name.isEmpty, name != "未知艺人", name != "未知歌手" else{continue}
+                    let aid=(a["id"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                    let key=name.lowercased()
+                    if var existing=counts[key] {
+                        existing.count += 1
+                        if existing.id.isEmpty && !aid.isEmpty { existing.id = aid }
+                        if existing.avatar == nil && cover != nil { existing.avatar = cover }
+                        counts[key]=existing
+                    } else {
+                        counts[key]=(aid, name, cover, 1)
+                    }
+                }
+            }
+            let top=counts.values.sorted{ lhs, rhs in
+                let lm=lhs.name.localizedCaseInsensitiveContains(arg) || arg.localizedCaseInsensitiveContains(lhs.name)
+                let rm=rhs.name.localizedCaseInsensitiveContains(arg) || arg.localizedCaseInsensitiveContains(rhs.name)
+                if lm != rm { return lm }
+                return lhs.count > rhs.count
+            }.prefix(3)
+            let list=top.map{ item in
+                Artist(id: item.id.isEmpty ? "name:"+item.name : item.id, source: .huawei, name: item.name, avatar: item.avatar)
+            }
+            if !list.isEmpty { parsedArtists=list }
+        }
+        return Reply(tracks:parsedTracks,artists:parsedArtists,more:more,cursor:next)
     }
 }
