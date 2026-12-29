@@ -169,6 +169,8 @@ func clock(_ sec:Double)->String {
     @Published var quality="exhigh"
     @Published var mixMode:MixMode = .smart {didSet{prefs.set(mixMode.rawValue,forKey:"mixMode");if mixMode == .off{cancelPrefetch();cancelCrossfade()}}}
     @Published var syncHistory=true {didSet{prefs.set(syncHistory,forKey:"syncHistory")}}
+    @Published var menuBarLyrics=true {didSet{prefs.set(menuBarLyrics,forKey:"menuBarLyrics");menuBar.setEnabled(menuBarLyrics)}}
+    let menuBar=MenuBarLyrics()
     @Published var mixingBadge=""
     @Published var volume=0.78 {didSet{if !crossfadeActive{player.volume=Float(volume)};prefs.set(volume,forKey:"volume")}}
     @Published var repeatOne=false
@@ -230,6 +232,7 @@ func clock(_ sec:Double)->String {
             quality=prefs.string(forKey:"quality") ?? "exhigh"
             if let raw=prefs.string(forKey:"mixMode"),let m=MixMode(rawValue:raw){mixMode=m}
             if prefs.object(forKey:"syncHistory") != nil {syncHistory=prefs.bool(forKey:"syncHistory")}
+            if prefs.object(forKey:"menuBarLyrics") != nil {menuBarLyrics=prefs.bool(forKey:"menuBarLyrics")}
             kuwoEnabled=prefs.bool(forKey:"kuwo-v1")
             appleWebEnabled=prefs.bool(forKey:"apple-web-v1")
             biliVideoMode=prefs.bool(forKey:"bili-video-mode")
@@ -245,7 +248,8 @@ func clock(_ sec:Double)->String {
             self.notify("华为音乐插件已退出，请重新启用")
         }
         catalog.notice={ [weak self] in self?.notify($0)}
-        tick=Timer.publish(every:0.2,on:.main,in:.common).autoconnect().sink{[weak self] _ in self?.update()}
+        menuBar.attach(self)
+        tick=Timer.publish(every:0.2,on:.main,in:.common).autoconnect().sink{[weak self] _ in self?.update();self?.menuBar.refresh()}
     }
     func start(){
         featuredArtist=artists[(Calendar.current.ordinality(of:.day,in:.year,for:Date()) ?? 0)%artists.count]

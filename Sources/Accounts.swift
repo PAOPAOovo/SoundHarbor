@@ -192,6 +192,14 @@ struct PreferencesPanel:View{
                 Spacer()
                 Toggle("",isOn:$lib.syncHistory).labelsHidden().toggleStyle(.switch)
             }
+            HStack{
+                VStack(alignment:.leading,spacing:2){
+                    Text("状态栏歌词").font(.system(size:14,weight:.medium))
+                    Text("在 macOS 顶部菜单栏实时显示当前歌词与播控菜单").font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(2)
+                }
+                Spacer()
+                Toggle("",isOn:$lib.menuBarLyrics).labelsHidden().toggleStyle(.switch)
+            }
             Divider()
             HStack{
                 VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}

@@ -184,8 +184,9 @@ enum AppUpdater {
             launcher.arguments = ["-c", "nohup \(qScript) >/dev/null 2>&1 &"]
             try launcher.run()
 
-            try? await Task.sleep(for:.milliseconds(250))
-            NSApp.terminate(nil)
+            try? await Task.sleep(for:.milliseconds(200))
+            // Use exit(0) directly so an open SwiftUI modal sheet never blocks NSApp.terminate(nil)
+            exit(0)
         } catch {
             try? FileManager.default.removeItem(at:tmpDMG)
             busy = false
