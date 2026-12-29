@@ -1,0 +1,16 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('harbor', {
+  request: (payload) => ipcRenderer.invoke('catalog:request', payload),
+  loadState: () => ipcRenderer.invoke('state:load'),
+  saveState: (data) => ipcRenderer.invoke('state:save', data),
+  updateLyricsOverlay: (payload) => ipcRenderer.invoke('lyrics:overlay', payload),
+  onLyricsUpdate: (cb) => ipcRenderer.on('lyrics:update', (_e, data) => cb(data)),
+  onTrayAction: (cb) => ipcRenderer.on('tray:action', (_e, action) => cb(action)),
+  getCacheSize: () => ipcRenderer.invoke('cache:size'),
+  clearCache: () => ipcRenderer.invoke('cache:clear'),
+  getVersion: () => ipcRenderer.invoke('app:version'),
+  checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+  openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
+  setBiliCookies: (cookies) => ipcRenderer.invoke('bili:setCookies', cookies),
+})

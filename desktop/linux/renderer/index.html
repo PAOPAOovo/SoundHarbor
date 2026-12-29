@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>声屿 · SoundHarbor</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="vinyl-logo">
+          <div class="vinyl-core"></div>
+        </div>
+        <div>
+          <div class="brand-title">声屿</div>
+          <div class="brand-sub">SoundHarbor</div>
+        </div>
+      </div>
+
+      <nav class="nav-scroll" id="sidebar-nav">
+        <button class="nav-item active" data-page="home"><span class="ico">✦</span><span>发现音乐</span></button>
+        <button class="nav-item" data-page="daily"><span class="ico">◷</span><span>每日推荐</span></button>
+        <button class="nav-item" data-page="mood"><span class="ico">✧</span><span>心情漫游</span></button>
+
+        <div class="nav-caption">我的音乐</div>
+        <button class="nav-item" data-page="likes"><span class="ico">♡</span><span>我喜欢的</span></button>
+        <button class="nav-item" data-page="recent"><span class="ico">↺</span><span>最近播放</span></button>
+        <button class="nav-item" data-page="mine"><span class="ico">▤</span><span>我的歌单</span></button>
+        <button class="nav-item" data-page="queue"><span class="ico">☰</span><span>播放队列</span></button>
+
+        <div class="nav-caption">已连平台</div>
+        <div id="sidebar-platforms"></div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="nav-item" data-page="accounts"><span class="ico">◎</span><span>平台账号</span></button>
+        <button class="icon-btn" id="btn-settings" title="设置 (Ctrl+,)">⚙</button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn" id="btn-back" title="返回">‹</button>
+        <div class="search-box">
+          <span class="search-ico">⌕</span>
+          <input id="search-input" type="text" placeholder="搜索歌曲、歌手或歌单… (Ctrl+F)" />
+          <button class="clear-btn hidden" id="btn-search-clear">✕</button>
+        </div>
+        <div class="topbar-right">
+          <button class="icon-btn" id="btn-refresh" title="刷新 (Ctrl+R)">↻</button>
+          <button class="pill-btn" id="btn-accounts-pill">登录账号</button>
+        </div>
+      </header>
+
+      <main class="content-scroll" id="main-content"></main>
+    </div>
+
+    <!-- Bottom Player Bar -->
+    <footer class="player-bar">
+      <div class="pb-left" id="pb-track-btn" title="打开沉浸式播放界面">
+        <div class="pb-cover-wrap">
+          <img id="pb-cover" class="pb-cover hidden" alt="" />
+          <div id="pb-cover-empty" class="pb-cover-empty">♪</div>
+        </div>
+        <div class="pb-meta">
+          <div id="pb-title" class="pb-title">声屿</div>
+          <div id="pb-artist" class="pb-artist">选择一首歌开始聆听</div>
+        </div>
+        <button class="icon-btn" id="pb-like" title="喜欢">♡</button>
+      </div>
+
+      <div class="pb-center">
+        <div class="pb-controls">
+          <button class="icon-btn sm" id="pb-shuffle" title="随机播放">⇄</button>
+          <button class="icon-btn" id="pb-prev" title="上一首">⏮</button>
+          <button class="play-fab" id="pb-play" title="播放 / 暂停 (Space)">▶</button>
+          <button class="icon-btn" id="pb-next" title="下一首">⏭</button>
+          <button class="icon-btn sm" id="pb-repeat" title="单曲循环">↻</button>
+        </div>
+        <div class="pb-scrubber">
+          <span id="pb-time" class="mono">0:00</span>
+          <input id="pb-slider" type="range" min="0" max="100" step="0.1" value="0" />
+          <span id="pb-dur" class="mono">0:00</span>
+        </div>
+      </div>
+
+      <div class="pb-right">
+        <span id="pb-badge" class="badge-pill hidden"></span>
+        <button class="icon-btn sm" id="pb-mix" title="无缝切歌">∞</button>
+        <button class="icon-btn sm" id="pb-lyrics-overlay" title="桌面歌词">词</button>
+        <div class="vol-wrap">
+          <button class="icon-btn sm" id="pb-mute" title="静音">🔊</button>
+          <input id="pb-vol" type="range" min="0" max="1" step="0.01" value="0.78" />
+        </div>
+        <button class="icon-btn sm" id="pb-queue-btn" title="播放队列">☰</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Fullscreen Now Playing Overlay -->
+  <div id="now-playing" class="now-playing hidden">
+    <div id="np-backdrop" class="np-backdrop"></div>
+    <div class="np-scrim"></div>
+
+    <div class="np-topbar">
+      <button class="glass-btn" id="np-close" title="收起播放界面 (Esc)">⌄</button>
+      <div class="np-badges">
+        <span id="np-mix-badge" class="np-pill accent hidden"></span>
+        <span id="np-source-badge" class="np-pill"></span>
+      </div>
+    </div>
+
+    <div class="np-stage">
+      <div class="np-left">
+        <div class="turntable">
+          <div class="turntable-ring">
+            <div id="np-vinyl" class="vinyl-disc">
+              <img id="np-cover" class="vinyl-cover" alt="" />
+              <div class="vinyl-spindle"></div>
+            </div>
+          </div>
+          <div id="np-tonearm" class="tonearm"></div>
+        </div>
+
+        <div class="np-controls-block">
+          <div class="np-scrubber">
+            <input id="np-slider" type="range" min="0" max="100" step="0.1" value="0" />
+            <div class="np-times">
+              <span id="np-time" class="mono">0:00</span>
+              <span id="np-dur" class="mono">0:00</span>
+            </div>
+          </div>
+          <div class="np-transport">
+            <button class="glass-btn" id="np-shuffle" title="随机播放">⇄</button>
+            <button class="glass-btn lg" id="np-prev" title="上一首">⏮</button>
+            <button class="np-play-btn" id="np-play" title="播放 / 暂停">▶</button>
+            <button class="glass-btn lg" id="np-next" title="下一首">⏭</button>
+            <button class="glass-btn" id="np-repeat" title="单曲循环">↻</button>
+          </div>
+          <div class="np-subactions">
+            <button class="glass-btn" id="np-like" title="喜欢">♡</button>
+            <button class="glass-btn" id="np-add-pl" title="添加到歌单">＋</button>
+            <button class="glass-btn" id="np-mix" title="无缝切歌">∞</button>
+            <button class="glass-btn" id="np-queue-toggle" title="播放队列">☰</button>
+            <button class="glass-btn" id="np-lyric-tools-btn" title="歌词校准与手动匹配">⏱</button>
+            <div class="np-vol">
+              <span>🔊</span>
+              <input id="np-vol" type="range" min="0" max="1" step="0.01" value="0.78" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="np-right">
+        <div class="np-song-head">
+          <div id="np-title" class="np-title"></div>
+          <div id="np-sub" class="np-sub"></div>
+        </div>
+        <div class="np-lyrics-wrap" id="np-lyrics-wrap">
+          <div id="np-lyrics-list" class="np-lyrics-list"></div>
+          <div id="np-seek-guide" class="np-seek-guide hidden">
+            <span id="np-guide-time" class="guide-time mono">0:00</span>
+            <div class="guide-line"></div>
+            <button id="np-guide-jump" class="guide-jump">▶ 跳转</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lyric Calibration Popover -->
+    <div id="lyric-tools-pop" class="lyric-tools-pop hidden">
+      <div class="pop-head">
+        <span>歌词校准与匹配</span>
+        <button id="lt-reset" class="link-btn">重置</button>
+      </div>
+      <div class="pop-row">
+        <span>时间偏移</span>
+        <span id="lt-offset-val" class="mono accent-text">0.0s</span>
+      </div>
+      <div class="lt-btns">
+        <button data-delta="-1.0">-1.0s</button>
+        <button data-delta="-0.5">延后 0.5s</button>
+        <button data-delta="0.5">提前 0.5s</button>
+        <button data-delta="1.0">+1.0s</button>
+      </div>
+      <div class="pop-hint">校准值按曲目自动记忆（B 站有片头时点「延后」）</div>
+      <div class="pop-divider"></div>
+      <div class="pop-label">手动搜歌词匹配</div>
+      <div class="lt-search">
+        <input id="lt-query" type="text" placeholder="输入歌名或歌手，如：晴天 周杰伦" />
+        <button id="lt-match-btn">匹配</button>
+      </div>
+    </div>
+
+    <!-- Queue Drawer -->
+    <div id="np-queue-drawer" class="np-queue-drawer hidden">
+      <div class="qd-head">
+        <div>
+          <div class="qd-title">播放队列</div>
+          <div id="qd-count" class="qd-count">0 首歌曲</div>
+        </div>
+        <button class="glass-btn sm" id="qd-close">✕</button>
+      </div>
+      <div id="qd-list" class="qd-list"></div>
+    </div>
+  </div>
+
+  <!-- Modals -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box"></div>
+  </div>
+
+  <!-- Context Menu -->
+  <div id="ctx-menu" class="ctx-menu hidden"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -17,3 +17,6 @@ build/
 # Node
 node_modules/
 npm-debug.log*
+
+# Desktop release artifacts
+/dist/

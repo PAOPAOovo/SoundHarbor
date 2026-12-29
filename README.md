@@ -2,11 +2,12 @@
 
 # SoundHarbor · 声屿
 
-**A multi-platform music manager & player for macOS & Linux**  
+**A multi-platform music manager & player for macOS, Linux & Windows**
 将 **网易云音乐 · QQ 音乐 · 华为音乐 · 酷狗音乐 · 酷我音乐 · 哔哩哔哩 · Apple Music** 七大平台融于一个轻量的桌面客户端，统一管理曲库、跨平台无感换源与沉浸式听歌。
 
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(arm64)-black?logo=apple)
 ![Linux](https://img.shields.io/badge/Linux-x86__64%20(deb%20%7C%20AppImage)-FCC624?logo=linux&logoColor=black)
+![Windows](https://img.shields.io/badge/Windows-x64%20(test)-0078D4?logo=windows)
 ![SwiftUI](https://img.shields.io/badge/macOS-Native%20SwiftUI-orange?logo=swift)
 ![License](https://img.shields.io/badge/License-GPL--3.0--only-green)
 
@@ -18,12 +19,12 @@
 
 在电脑上听歌常常意味着同时打开三四个音乐客户端和网页：歌单分散在不同平台、某首歌没版权要手动换软件重搜、多开后台又笨重又占资源。
 
-**SoundHarbor（声屿）** 定位为 **轻量、统一的多平台桌面音乐管理与播放中心**（macOS 端采用原生 SwiftUI + AppKit + AVFoundation 构建，Linux 端提供开箱即用的跨发行版客户端）：
+**SoundHarbor（声屿）** 定位为 **轻量、统一的多平台桌面音乐管理与播放中心**（macOS 端采用原生 SwiftUI + AppKit + AVFoundation 构建，Linux 和 Windows 端采用 Electron）：
 
 - **按需纯净展示**：只在「平台账号」中登录或启用的平台才会出现在侧栏、推荐和搜索结果中，未接入的平台零打扰。
 - **跨平台原唱严选换源**：遇到无版权或试听受限时，自动在已登录的其余平台中严选匹配原唱母带（自动拦截翻唱、DJ、Remix 与错配艺人）并无缝接管播放。
 - **原生 120Hz 极致流畅**：独立的播放时钟隔离架构、`NSCache` + 后台缩略图下采样封面引擎、原生 AppKit 歌词滚动引擎，几百首歌单滑动与全屏播放全程丝滑低占用。
-- **跨端支持**：现已支持 **macOS (Apple Silicon)** 与 **Linux (x86_64)**；HarmonyOS NEXT（纯血鸿蒙）版与 Windows 版敬请期待。
+- **跨端支持**：三端统一发布 **v1.0.8**，覆盖 **macOS（Apple Silicon）**、**Linux（x86_64）** 和 **Windows（x64 测试版）**。
 
 ---
 
@@ -53,19 +54,19 @@
   - 在系统顶部菜单栏实时显示当前歌词与播控下拉菜单（播放/暂停、切歌、唤醒主窗口），可在「设置 → 状态栏歌词」一键开关。
 - **今日心情漫游（个性化电台）**
   - 基于本地「我喜欢的」「自建歌单」与「最近播放」自动提炼听歌品味，结合 **6 大心情场景卡片**或**自由输入一句话**，1 秒跨平台生成专属心情歌单，支持一键无缝连播与存为歌单。
-- **低功耗本地智能混音（AutoMix）**
-  - A/B 双播放器预缓冲 + Apple Accelerate（vDSP）毫秒级本地声学分析，自动跳过片头/片尾静音并动态匹配 BPM 与能量曲线，实现丝滑交叉淡入淡出。
+- **本地智能混音（AutoMix）**
+  - A/B 双播放器预缓冲 + Apple Accelerate（vDSP）毫秒级本地声学分析，自动跳过片头/片尾静音并动态匹配 BPM 与能量曲线，实现交叉淡入淡出。Windows 使用 Web Audio 分析缓冲中的片头和当前曲尾。
 - **零弹窗隐私存储 & 可控本地缓存**
   - 所有平台会话隔离保存在当前用户私有目录（`~/Library/Application Support/SoundHarbor/`，严格 `0600` 权限），**彻底告别 Mac 钥匙串反复弹窗索要密码**；
   - 纯在线流式播放不下载歌曲占硬盘，封面 HTTP 缓存硬上限 **80 MB**，并在「设置 → 本地缓存」提供实时占用查看与一键清理。
 - **应用内一键自动更新**
-  - 内置 GitHub Release 检测、国内加速镜像自动切换与实时网速显示，下载后 2 秒内自动替换并单实例重启。
+  - macOS 和 Windows 安装版从 GitHub Releases 检查更新。Windows 验证下载包的大小和 SHA-256 后启动安装。
 
 ---
 
 ## 安装与使用
 
-前往 [Releases](../../releases) 下载对应系统的安装包：
+从 [v1.0.8 发布页](../../releases/tag/v1.0.8) 下载三端安装包。
 
 ### macOS（Apple Silicon · macOS 14.0+）
 1. 下载 `SoundHarbor-x.x.x-arm64.dmg`，双击打开后将 **「声屿」** 拖入 **「Applications」**。
@@ -84,7 +85,13 @@
   ```
 - **无 FUSE 的 CentOS 环境（`.tar.gz` 便携包）**：解压后直接运行 `./soundharbor-linux`（如需跳过沙箱可加 `--no-sandbox`）。
 
-> Linux 端完整支持全部 7 大平台、YRC 逐字歌词、今日心情漫游、B 站多 P 合集与智能混音，并将顶部状态栏歌词适配为 **系统托盘播控 + 可拖动置顶透明桌面歌词条**。
+Linux 版提供系统托盘播控、悬浮歌词和等功率淡入淡出。
+
+### Windows（Windows 10/11 · x64 · 测试版）
+
+- 下载 [安装包 EXE](../../releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64-Setup.exe)，或解压 [便携 ZIP](../../releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64.zip) 后打开 `SoundHarbor.exe`。
+- Windows 版支持任务栏播控、媒体键、置顶歌词，以及按片头响度和节拍调整的智能混音。NSIS 安装版会检查 GitHub 的 Windows 更新，可确认下载并安装。便携版手动更新。
+- 安装包尚未签名。华为、网易云和 QQ 的真实登录与会员整曲播放尚待 Windows 实测。验证单个平台时，可在设置里关闭“自动切换音源”。
 
 ---
 
@@ -118,7 +125,7 @@ cd SoundHarbor
 bash check.sh
 bash build.sh
 ```
-构建产物位于 `build/声屿.app`。
+macOS 构建产物位于 `build/声屿.app`。根目录为 macOS 工程，`desktop/linux` 与 `desktop/windows` 分别是 Linux 和 Windows 的 Electron 工程。两个 Electron 工程在对应目录执行 `npm ci --ignore-scripts` 后，分别运行 `npm run dist:linux` 或 `npm run dist:win`。
 
 ---
 

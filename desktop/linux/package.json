@@ -1,0 +1,94 @@
+{
+  "name": "soundharbor-linux",
+  "productName": "SoundHarbor",
+  "version": "1.0.8",
+  "description": "Native-grade multi-platform music manager & player for Linux (NetEase, QQ, Huawei, Kugou, Kuwo, Bilibili & Apple Music)",
+  "homepage": "https://github.com/PAOPAOovo/SoundHarbor",
+  "author": "PAOPAOovo",
+  "license": "GPL-3.0-only",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:linux": "electron-builder --linux deb AppImage tar.gz --x64"
+  },
+  "devDependencies": {
+    "electron": "^32.2.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "org.soundharbor.linux",
+    "productName": "SoundHarbor",
+    "copyright": "SoundHarbor · GPL-3.0-only",
+    "directories": {
+      "output": "../../dist/linux"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "huawei-rpc.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "bin/catalog.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/huawei-source-linux-amd64",
+        "to": "bin/huawei-source"
+      },
+      {
+        "from": "bin/catalog.cjs",
+        "to": "bin/catalog.cjs"
+      }
+    ],
+    "linux": {
+      "category": "AudioVideo;Audio;Player;",
+      "icon": "assets/icon.png",
+      "maintainer": "PAOPAOovo <soundharbor@users.noreply.github.com>",
+      "synopsis": "Multi-platform music manager & player",
+      "desktop": {
+        "Name": "SoundHarbor",
+        "Name[zh_CN]": "声屿",
+        "Comment": "Multi-platform music manager & player",
+        "Comment[zh_CN]": "多平台音乐管理与播放台",
+        "StartupWMClass": "SoundHarbor"
+      },
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "deb": {
+      "artifactName": "SoundHarbor-${version}-amd64.deb",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    },
+    "appImage": {
+      "artifactName": "SoundHarbor-${version}-x86_64.AppImage"
+    }
+  }
+}

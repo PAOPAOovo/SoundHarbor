@@ -1,0 +1,64 @@
+{
+  "name": "soundharbor-windows",
+  "productName": "SoundHarbor",
+  "version": "1.0.8",
+  "description": "声屿 SoundHarbor for Windows",
+  "author": "PAOPAOovo",
+  "license": "GPL-3.0-only",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis zip --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.soundharbor.windows",
+    "productName": "SoundHarbor",
+    "directories": {
+      "output": "../../dist/windows"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "huawei-rpc.js",
+      "protected-store.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "win-update.js"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/catalog.cjs",
+        "to": "bin/catalog.cjs"
+      },
+      {
+        "from": "bin/huawei-source.exe",
+        "to": "bin/huawei-source.exe"
+      },
+      {
+        "from": "licenses",
+        "to": "licenses"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "signAndEditExecutable": false,
+      "icon": "assets/icon.png",
+      "artifactName": "SoundHarbor-${version}-win-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "shortcutName": "声屿 SoundHarbor",
+      "artifactName": "SoundHarbor-${version}-win-${arch}-Setup.${ext}",
+      "include": "installer/windows.nsh"
+    }
+  }
+}

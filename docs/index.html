@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>声屿 SoundHarbor · 轻量多平台桌面音乐管理台</title>
-  <meta name="description" content="声屿（SoundHarbor）是一款开源轻量多平台桌面音乐管理与播放软件，聚合网易云、QQ、华为、酷狗、酷我、哔哩哔哩与 Apple Music。主打多平台原唱自动换源、B 站多 P 合集展开与歌词校准、极致轻量低占用，支持 macOS 与 Linux。" />
+  <meta name="description" content="声屿（SoundHarbor）是一款开源轻量多平台桌面音乐管理与播放软件，聚合网易云、QQ、华为、酷狗、酷我、哔哩哔哩与 Apple Music。主打多平台原唱自动换源、B 站多 P 合集展开与歌词校准、极致轻量低占用，支持 macOS、Linux 和 Windows。" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <style>
     :root {
@@ -407,7 +407,7 @@
     <div class="container">
       <div class="eyebrow reveal in">
         <span class="pulse"></span>
-        <span id="hero-ver-badge">v1.0.7 现已发布 · 支持 macOS 与 Linux</span>
+        <span id="hero-ver-badge">v1.0.8 现已发布 · 支持 macOS、Linux 和 Windows</span>
       </div>
       <h1 class="reveal in reveal-d1">一个轻量软件，<br /><span class="grad">管好你的全部音乐平台</span></h1>
       <p class="hero-sub reveal in reveal-d2">
@@ -590,7 +590,7 @@
         <div class="spot-card reveal reveal-d2">
           <div class="spot-ico">词</div>
           <h3>状态栏歌词 & 沉浸黑胶页</h3>
-          <p>macOS 顶部状态栏实时歌词、Linux 可拖动透明桌面歌词条；沉浸播放页支持自适应全屏黑胶唱盘、原生拖动跳句与真逐字歌词。</p>
+          <p>macOS 顶部状态栏实时歌词，Linux 和 Windows 提供可拖动透明桌面歌词条；沉浸播放页支持自适应全屏黑胶唱盘、原生拖动跳句与真逐字歌词。</p>
         </div>
         <div class="spot-card reveal">
           <div class="spot-ico">↻</div>
@@ -605,7 +605,7 @@
         <div class="spot-card reveal reveal-d2">
           <div class="spot-ico">⬆</div>
           <h3>应用内一键自动更新</h3>
-          <p>内置国内加速镜像自动切换与实时网速显示，发现新版本点击即可在应用内完成下载、替换与 2 秒单实例重启。</p>
+          <p>macOS 和 Windows 安装版可在应用内检查并安装更新。Windows 下载完成后校验安装包，便携版从发布页手动更新。</p>
         </div>
       </div>
     </div>
@@ -617,14 +617,14 @@
       <div class="sec-head reveal">
         <div class="sec-kicker">Download</div>
         <h2>选择你的系统，即刻开听</h2>
-        <p>实时同步 GitHub Releases 最新版本，开源免费，开箱即用。</p>
+        <p>三端安装包使用统一版本号。Windows 版目前供测试。</p>
       </div>
       <div class="dl-grid">
         <div class="spot-card dl-card reveal">
-          <div class="dl-os"> macOS <span class="dl-ver" id="ver-mac">v1.0.7</span></div>
+          <div class="dl-os"> macOS <span class="dl-ver" id="ver-mac">v1.0.8</span></div>
           <div class="dl-desc">Apple Silicon（M1 / M2 / M3 / M4）原生 SwiftUI + AppKit 构建，需 macOS 14.0+，支持应用内一键更新。</div>
           <div class="dl-btns">
-            <a id="dl-mac-dmg" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/latest">
+            <a id="dl-mac-dmg" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-arm64.dmg">
               <span>下载 Apple Silicon (.dmg)</span><span>⬇</span>
             </a>
           </div>
@@ -632,32 +632,34 @@
         </div>
 
         <div class="spot-card dl-card reveal reveal-d1">
-          <div class="dl-os">🐧 Linux x86_64 <span class="dl-ver" id="ver-linux">v1.0.7</span></div>
-          <div class="dl-desc">完整移植全部 7 大平台与核心特性，兼容 Ubuntu / Debian / CentOS / Rocky / Fedora / Arch。</div>
+          <div class="dl-os">🐧 Linux x86_64 <span class="dl-ver" id="ver-linux">v1.0.8</span></div>
+          <div class="dl-desc">提供 DEB、AppImage 和便携包，支持系统托盘和桌面悬浮歌词。</div>
           <div class="dl-btns">
-            <a id="dl-linux-deb" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/latest">
+            <a id="dl-linux-deb" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-amd64.deb">
               <span>Ubuntu / Debian (.deb)</span><span>⬇</span>
             </a>
-            <a id="dl-linux-appimage" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/latest">
+            <a id="dl-linux-appimage" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-x86_64.AppImage">
               <span>全发行版通用 (.AppImage)</span><span>⬇</span>
             </a>
-            <a id="dl-linux-tar" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/latest">
+            <a id="dl-linux-tar" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/soundharbor-linux-1.0.8.tar.gz">
               <span>CentOS 便携包 (.tar.gz)</span><span>⬇</span>
             </a>
           </div>
-          <div class="dl-cmd">sudo dpkg -i SoundHarbor-1.0.7-amd64.deb</div>
+          <div class="dl-cmd">sudo dpkg -i SoundHarbor-1.0.8-amd64.deb</div>
         </div>
 
         <div class="spot-card dl-card reveal reveal-d2">
-          <div class="dl-os">📱 更多平台 <span class="dl-ver">敬请期待</span></div>
-          <div class="dl-desc">
-            <strong>HarmonyOS NEXT（纯血鸿蒙原生 ArkTS 版）</strong>与 <strong>Windows 版</strong>正在打磨中，将延续声屿统一的多平台听歌体验。
-          </div>
+          <div class="dl-os">Windows x64 <span class="dl-ver" id="ver-win">v1.0.8</span></div>
+          <div class="dl-desc">适用于 Windows 10/11 x64 测试。支持任务栏播控、媒体键、桌面歌词和智能混音。</div>
           <div class="dl-btns">
-            <a class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases" target="_blank" rel="noopener">
-              <span>关注 GitHub Releases 动态</span><span>↗</span>
+            <a id="dl-win-exe" class="dl-btn primary" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64-Setup.exe">
+              <span>下载安装包 (.exe)</span><span>⬇</span>
+            </a>
+            <a id="dl-win-zip" class="dl-btn" href="https://github.com/PAOPAOovo/SoundHarbor/releases/download/v1.0.8/SoundHarbor-1.0.8-win-x64.zip">
+              <span>下载便携包 (.zip)</span><span>⬇</span>
             </a>
           </div>
+          <div class="dl-cmd">安装包未签名，会员整曲播放尚待 Windows 实测。</div>
         </div>
       </div>
     </div>
@@ -707,7 +709,7 @@
       { bg: '#5c6bdb', ch: '✧', t: '今日心情漫游', s: '本地品味 × 6 大心情场景' },
       { bg: '#0d9468', ch: '∞', t: '本地智能混音', s: 'vDSP 声学分析 · 丝滑过渡' },
       { bg: '#f28c2e', ch: '⏱', t: '歌词时间校准', s: '±0.5s 按曲目永久记忆' },
-      { bg: '#2e8feb', ch: '词', t: '状态栏 / 桌面歌词', s: 'macOS & Linux 双端适配' },
+      { bg: '#2e8feb', ch: '词', t: '状态栏 / 桌面歌词', s: 'macOS、Linux、Windows 适配' },
       { bg: '#18181b', ch: '🔒', t: '零钥匙串弹窗', s: '0600 私有存储 · 80 MB 缓存封顶' },
     ]
     const makeChips = (items) => [...items, ...items].map(x => `
@@ -808,26 +810,47 @@
       eqWrap.appendChild(s)
     }
 
-    // 9. Auto-detect OS + Sync latest GitHub Release links
-    const isLinux = /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)
+    // Keep the download cards and version badges aligned to one release.
+    const targets = {
+      'dl-mac-dmg': v => `SoundHarbor-${v}-arm64.dmg`,
+      'dl-linux-deb': v => `SoundHarbor-${v}-amd64.deb`,
+      'dl-linux-appimage': v => `SoundHarbor-${v}-x86_64.AppImage`,
+      'dl-linux-tar': v => `soundharbor-linux-${v}.tar.gz`,
+      'dl-win-exe': v => `SoundHarbor-${v}-win-x64-Setup.exe`,
+      'dl-win-zip': v => `SoundHarbor-${v}-win-x64.zip`,
+    }
+    const agent = navigator.userAgent
     const heroBtn = document.getElementById('hero-primary-dl')
-    heroBtn.textContent = isLinux ? '⬇ 下载 Linux x86_64 版本' : '⬇ 下载 macOS Apple Silicon 版本'
+    const preferred = /Windows NT/i.test(agent) ? 'dl-win-exe'
+      : /Linux.*x86_64/i.test(agent) && !/Android/i.test(agent) ? 'dl-linux-appimage'
+      : null
+    function updateHero() {
+      if (preferred) {
+        heroBtn.href = document.getElementById(preferred).href
+        heroBtn.textContent = preferred === 'dl-win-exe' ? '下载 Windows x64 测试版' : '下载 Linux x86_64 版'
+      }
+    }
+    updateHero()
 
     fetch('https://api.github.com/repos/PAOPAOovo/SoundHarbor/releases/latest')
-      .then(r => r.ok ? r.json() : null)
-      .then(rel => {
-        if (!rel || !rel.tag_name) return
-        const tag = rel.tag_name
-        document.getElementById('hero-ver-badge').textContent = `${tag} 现已发布 · 支持 macOS 与 Linux`
-        document.getElementById('ver-mac').textContent = tag
-        document.getElementById('ver-linux').textContent = tag
-        const assets = rel.assets || []
-        const find = (ext) => assets.find(a => a.name && a.name.endsWith(ext))?.browser_download_url
-        const dmg = find('.dmg'), deb = find('.deb'), appimg = find('.AppImage'), tar = find('.tar.gz')
-        if (dmg) { document.getElementById('dl-mac-dmg').href = dmg; if (!isLinux) heroBtn.href = dmg }
-        if (deb) { document.getElementById('dl-linux-deb').href = deb; if (isLinux) heroBtn.href = deb }
-        if (appimg) document.getElementById('dl-linux-appimage').href = appimg
-        if (tar) document.getElementById('dl-linux-tar').href = tar
+      .then(response => response.ok ? response.json() : null)
+      .then(release => {
+        if (!release || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return
+        const version = release.tag_name.slice(1)
+        const downloads = Object.entries(targets).map(([id, filename]) => {
+          const asset = (release.assets || []).find(entry => entry.name === filename(version))
+          return [id, asset?.browser_download_url]
+        })
+        if (downloads.some(([, url]) => !url)) return
+        for (const [id, url] of downloads) document.getElementById(id).href = url
+        for (const id of ['ver-mac', 'ver-linux', 'ver-win']) {
+          document.getElementById(id).textContent = release.tag_name
+        }
+        document.getElementById('hero-ver-badge').textContent =
+          release.tag_name + ' · macOS、Linux 和 Windows'
+        document.querySelector('#dl-linux-deb').closest('.dl-card').querySelector('.dl-cmd').textContent =
+          'sudo dpkg -i ' + targets['dl-linux-deb'](version)
+        updateHero()
       })
       .catch(() => {})
   </script>

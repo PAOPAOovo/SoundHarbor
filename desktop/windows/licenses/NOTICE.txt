@@ -1,0 +1,14 @@
+声屿 SoundHarbor 0.4.0 · GPL-3.0-only
+独立的 macOS 客户端，未由相关音乐平台运营或背书。
+SwiftUI 界面、macOS 播放器、钥匙串会话管理、进程通信和测试为本项目实现。
+网易云音乐、QQ 音乐的目录和账号模块来自 CoCo Music（markcxx 及贡献者）。
+https://github.com/markcxx/cocomusic/tree/35c48799e3758a924cfa0999bf30883288335967
+未改动上述两个提供方源码，构建时将会话存储改接内存和 macOS 钥匙串。
+Node.js 22.24.0 的许可和声明见安装包 Resources/Node-LICENSE.txt。
+目录、商标和封面归对应权利人所有，音乐内容未打包进本应用。
+内置华为音乐组件（huawei-source 1.1.0-sh）基于开源听澜项目（AGPL-3.0）构建，
+声屿定制版将单次响应与帧体积上限由 2 MB / 16 MB 提升至 32 MB 以支持超大歌单。
+上游版本 https://github.com/talongao/tinglan/releases/tag/v0.0.3-build.64
+上游提交 e09c99d0f935f873b833decfc8957399d7140536
+安装包的 Contents/Resources/Tinglan 目录中包含上游许可与作者声明。
+此功能未获华为官方授权。登录标识的已知风险详见同目录下的 DISCLAIMER.md。
