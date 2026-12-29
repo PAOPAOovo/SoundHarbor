@@ -1981,11 +1981,13 @@ async function init() {
     if (e.target.closest('#pb-like')) return
     if (!state.current) return
     state.showNowPlaying = true
+    window.harbor.setImmersiveTitlebar(true)
     $('now-playing').classList.remove('hidden')
     if (lastActiveLyricIdx >= 0) setTimeout(() => scrollToLyricRow(lastActiveLyricIdx, false), 30)
   }
   $('np-close').onclick = () => {
     state.showNowPlaying = false
+    window.harbor.setImmersiveTitlebar(false)
     $('now-playing').classList.add('hidden')
     $('lyric-tools-pop').classList.add('hidden')
   }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, screen, session, shell, nativeImage } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, screen, session, shell, nativeImage, nativeTheme } = require('electron')
 const { fork, spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
@@ -129,16 +129,44 @@ function getHuawei() {
   return huawei
 }
 
+const integratedTitlebar = process.platform === 'win32'
+const titlebarHeight = 60
+let immersiveTitlebar = false
+
+function titlebarColors() {
+  return {
+    color: '#00000000',
+    symbolColor: nativeTheme.shouldUseDarkColors || immersiveTitlebar ? '#f5f5f7' : '#252526',
+    height: titlebarHeight,
+  }
+}
+
+if (integratedTitlebar) {
+  nativeTheme.on('updated', () => {
+    if (!mainWin || mainWin.isDestroyed()) return
+    mainWin.setTitleBarOverlay(titlebarColors())
+    mainWin.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141416' : '#faf9f7')
+  })
+  ipcMain.on('window:immersive', (event, immersive) => {
+    if (!mainWin || event.sender !== mainWin.webContents ||
+        event.senderFrame !== mainWin.webContents.mainFrame || typeof immersive !== 'boolean') return
+    immersiveTitlebar = immersive
+    mainWin.setTitleBarOverlay(titlebarColors())
+  })
+}
+
 function createMainWindow() {
   const iconPath = path.join(__dirname, 'assets', 'icon.png')
+  immersiveTitlebar = false
   mainWin = new BrowserWindow({
+    ...(integratedTitlebar ? { titleBarStyle: 'hidden', titleBarOverlay: titlebarColors() } : {}),
     width: 1200,
     height: 780,
     minWidth: 960,
     minHeight: 640,
     title: '声屿 · SoundHarbor',
     icon: iconPath,
-    backgroundColor: '#faf9f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141416' : '#faf9f7',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

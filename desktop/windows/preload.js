@@ -1,9 +1,16 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+if (process.platform === 'win32') {
+  window.addEventListener('DOMContentLoaded', () => {
+    if (document.getElementById('app')) document.documentElement.classList.add('integrated-titlebar')
+  }, { once: true })
+}
+
 contextBridge.exposeInMainWorld('harbor', {
   request: (payload) => ipcRenderer.invoke('catalog:request', payload),
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (data) => ipcRenderer.invoke('state:save', data),
+  setImmersiveTitlebar: (active) => ipcRenderer.send('window:immersive', active),
   updateLyricsOverlay: (payload) => ipcRenderer.invoke('lyrics:overlay', payload),
   onLyricsUpdate: (cb) => ipcRenderer.on('lyrics:update', (_e, data) => cb(data)),
   onTrayAction: (cb) => ipcRenderer.on('tray:action', (_e, action) => cb(action)),

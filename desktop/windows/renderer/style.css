@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark;
   --accent: #d9452c;
   --accent-soft: #fdece8;
   --record: #e64a2e;
@@ -600,4 +601,38 @@ html, body {
   width: 60px; height: 60px; border-radius: 50%;
   background: var(--accent-soft); color: var(--accent);
   display: flex; align-items: center; justify-content: center; font-size: 24px;
+}
+
+/* Keep the native Windows caption controls in the search row. The system
+   reports their occupied width in CSS pixels, including display scaling. */
+.integrated-titlebar {
+  --caption-width: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 150px))));
+}
+.integrated-titlebar .topbar {
+  padding-inline-end: calc(var(--caption-width) + 14px);
+}
+.integrated-titlebar .brand,
+.integrated-titlebar .topbar,
+.integrated-titlebar .np-topbar {
+  -webkit-app-region: drag;
+}
+.integrated-titlebar .topbar button,
+.integrated-titlebar .search-box,
+.integrated-titlebar .np-topbar button {
+  -webkit-app-region: no-drag;
+}
+.integrated-titlebar .topbar-right {
+  flex-shrink: 0;
+}
+.integrated-titlebar .search-box,
+.integrated-titlebar .search-box input {
+  min-width: 0;
+}
+.integrated-titlebar .np-topbar {
+  padding-inline-end: calc(var(--caption-width) + 18px);
+}
+.integrated-titlebar .content-scroll,
+.integrated-titlebar .nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-2) 50%, transparent) transparent;
 }
