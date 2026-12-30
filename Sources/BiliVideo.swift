@@ -151,7 +151,10 @@ struct BiliVideoCard:View {
 
     var body:some View {
         VStack(alignment:.leading,spacing:9){
-            Button{lib.openBiliVideo(track)}label:{
+            Button{
+                if lib.biliVideoMode { lib.openBiliVideo(track) }
+                else { lib.playAudioOnly(track, lib.tracks) }
+            }label:{
                 ZStack(alignment:.bottomTrailing){
                     Color.clear.aspectRatio(16/9,contentMode:.fit).overlay{
                         AsyncImage(url:track.cover.flatMap{URL(string:$0.replacingOccurrences(of:"http://",with:"https://"))}){phase in
@@ -200,16 +203,17 @@ struct BiliVideoCard:View {
                     Text(track.artist).font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(1)
                     Spacer()
                     Button{
-                        lib.playAudioOnly(track, lib.tracks)
+                        if lib.biliVideoMode { lib.playAudioOnly(track, lib.tracks) }
+                        else { lib.openBiliVideo(track) }
                     }label:{
                         HStack(spacing:3){
-                            Image(systemName:"headphones").font(.system(size:10))
-                            Text("听歌").font(.system(size:10.5,weight:.medium))
+                            Image(systemName:lib.biliVideoMode ? "headphones":"play.tv").font(.system(size:10))
+                            Text(lib.biliVideoMode ? "听歌":"MV").font(.system(size:10.5,weight:.medium))
                         }
                         .foregroundStyle(accentInk)
                         .padding(.horizontal,7).padding(.vertical,2.5)
                         .background(accentSoft,in:Capsule())
-                    }.buttonStyle(.plain).help("仅播放音频（MP3 听歌模式）")
+                    }.buttonStyle(.plain).help(lib.biliVideoMode ? "仅播放音频（MP3 听歌模式）":"打开视频 MV 播放")
                 }
             }
         }

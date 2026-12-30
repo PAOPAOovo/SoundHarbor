@@ -22,6 +22,8 @@ if (!gotLock) {
 let mainWin = null
 let lyricsWin = null
 let tray = null
+let isQuitting = false
+let trayHintShown = false
 let worker = null
 let workerSeq = 0
 const workerPending = new Map()
@@ -130,7 +132,9 @@ function getHuawei() {
 }
 
 function createMainWindow() {
-  const iconPath = path.join(__dirname, 'assets', 'icon.png')
+  const icoPath = path.join(__dirname, 'assets', 'icon.ico')
+  const pngPath = path.join(__dirname, 'assets', 'icon.png')
+  const iconPath = (process.platform === 'win32' && fs.existsSync(icoPath)) ? icoPath : pngPath
   mainWin = new BrowserWindow({
     width: 1200,
     height: 780,
@@ -198,6 +202,22 @@ function createMainWindow() {
       })))
     })
   }
+  mainWin.on('close', e => {
+    if (!isQuitting && tray) {
+      e.preventDefault()
+      mainWin.hide()
+      if (process.platform === 'win32' && !trayHintShown) {
+        trayHintShown = true
+        try {
+          tray.displayBalloon({
+            title: '声屿 · SoundHarbor',
+            content: '已最小化到系统托盘，点击右下角图标可恢复窗口或退出。',
+            iconType: 'info',
+          })
+        } catch {}
+      }
+    }
+  })
   mainWin.on('closed', () => {
     mainWin = null
     if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.close()
@@ -237,11 +257,32 @@ function ensureLyricsOverlay(show) {
 
 function setupTray() {
   try {
-    const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png')).resize({ width: 20, height: 20 })
+    const icoPath = path.join(__dirname, 'assets', 'icon.ico')
+    const pngPath = path.join(__dirname, 'assets', 'icon.png')
+    let icon = null
+    if (process.platform === 'win32' && fs.existsSync(icoPath)) {
+      const candidate = nativeImage.createFromPath(icoPath)
+      if (!candidate.isEmpty()) icon = candidate
+    }
+    if (!icon || icon.isEmpty()) {
+      const fallback = nativeImage.createFromPath(pngPath)
+      if (!fallback.isEmpty()) {
+        icon = fallback.resize({ width: 16, height: 16, quality: 'best' })
+      }
+    }
+    if (!icon || icon.isEmpty()) return
+
     tray = new Tray(icon)
     tray.setToolTip('声屿 · SoundHarbor')
+    const restoreMain = () => {
+      if (!mainWin) { createMainWindow(); return }
+      if (mainWin.isMinimized()) mainWin.restore()
+      mainWin.show()
+      mainWin.focus()
+    }
     const menu = Menu.buildFromTemplate([
-      { label: '显示声屿主窗口', click: () => { if (mainWin) { mainWin.show(); mainWin.focus() } } },
+      { label: '显示声屿主窗口', click: restoreMain },
+      { label: '最小化到托盘', click: () => { if (mainWin && mainWin.isVisible()) mainWin.hide() } },
       { type: 'separator' },
       { label: '播放 / 暂停', click: () => mainWin?.webContents.send('tray:action', 'toggle') },
       { label: '上一首', click: () => mainWin?.webContents.send('tray:action', 'prev') },
@@ -249,11 +290,14 @@ function setupTray() {
       { type: 'separator' },
       { label: '显示 / 隐藏桌面歌词', click: () => mainWin?.webContents.send('tray:action', 'toggleLyrics') },
       { type: 'separator' },
-      { label: '退出声屿', click: () => app.quit() },
+      { label: '退出声屿', click: () => { isQuitting = true; app.quit() } },
     ])
     tray.setContextMenu(menu)
-    tray.on('click', () => { if (mainWin) { mainWin.show(); mainWin.focus() } })
-  } catch {}
+    tray.on('click', restoreMain)
+    tray.on('double-click', restoreMain)
+  } catch (err) {
+    console.error('[tray] failed to create tray icon:', err)
+  }
 }
 
 app.on('second-instance', () => {
@@ -272,12 +316,13 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  isQuitting = true
   if (huawei) huawei.stop()
   if (worker) { try { worker.kill() } catch {} }
 })
 
 app.on('window-all-closed', () => {
-  app.quit()
+  if (isQuitting) app.quit()
 })
 
 // IPC Handlers

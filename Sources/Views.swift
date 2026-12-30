@@ -715,7 +715,7 @@ struct Feed:View {
                             }.buttonStyle(ActionStyle(strong:true))
                         }
                     }.padding(.bottom,10)
-                    if lib.filter == .bilibili && lib.biliVideoMode {
+                    if lib.filter == .bilibili && (home || lib.biliVideoMode) {
                         LazyVGrid(columns:[GridItem(.adaptive(minimum:228,maximum:290),spacing:16,alignment:.top)],alignment:.leading,spacing:18){
                             ForEach(tracks,id:\.key){t in BiliVideoCard(track:t)}
                         }

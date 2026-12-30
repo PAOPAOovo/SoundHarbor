@@ -1,7 +1,7 @@
 {
   "name": "soundharbor-linux",
   "productName": "SoundHarbor",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Native-grade multi-platform music manager & player for Linux (NetEase, QQ, Huawei, Kugou, Kuwo, Bilibili & Apple Music)",
   "homepage": "https://github.com/PAOPAOovo/SoundHarbor",
   "author": "PAOPAOovo",

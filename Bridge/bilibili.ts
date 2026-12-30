@@ -135,17 +135,82 @@ export const bilibiliProvider: any = {
     },
   },
   async featured() {
-    const { json } = await biliFetch('https://api.bilibili.com/x/web-interface/ranking/v2?rid=3', true)
-    const list = json?.data?.list || []
-    const tracks = list.slice(0, 24).map((v: any) => ({
+    const year = new Date().getFullYear()
+    const keywords = [
+      `${year} 新歌`,
+      `${year} 热门歌曲`,
+      `${year} 翻唱`,
+      `${year} 华语新歌`,
+      `${year} 音乐现场`,
+      `${year} 歌单`,
+      `${year} 欧美热歌`,
+      `${year} 流行音乐`,
+    ]
+    // Pick 2 distinct keyword pools and random pages (1..3) so every refresh returns fresh content
+    const shuffledKw = keywords.slice().sort(() => Math.random() - 0.5).slice(0, 2)
+    const minPubdate = Math.floor(Date.now() / 1000) - 365 * 86400
+
+    const mapSearchItem = (v: any) => ({
       id: String(v.bvid),
       source: 'bilibili',
       title: stripHtml(v.title),
-      artist: String(v.owner?.name || 'UP主'),
-      album: String(v.tname || 'B站音乐区'),
+      artist: String(v.author || 'UP主'),
+      album: String(v.typename || 'B站音乐区'),
       cover: httpsUrl(v.pic),
       duration: parseDuration(v.duration),
-    })).filter((t: any) => t.id && t.title)
+      pubdate: Number(v.pubdate) || 0,
+    })
+
+    const queries = shuffledKw.map(kw => {
+      const pn = 1 + Math.floor(Math.random() * 3)
+      const order = Math.random() < 0.65 ? 'totalrank' : 'pubdate'
+      return biliFetch(
+        `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(kw)}&order=${order}&tids=3&page=${pn}`,
+        true
+      ).catch(() => null)
+    })
+
+    const results = await Promise.all(queries)
+    const seen = new Set<string>()
+    const recentPool: any[] = []
+    const fallbackPool: any[] = []
+
+    for (const res of results) {
+      const list = Array.isArray(res?.json?.data?.result) ? res.json.data.result : []
+      for (const v of list) {
+        const item = mapSearchItem(v)
+        if (!item.id || !item.title || seen.has(item.id)) continue
+        seen.add(item.id)
+        if (item.pubdate >= minPubdate) {
+          recentPool.push(item)
+        } else {
+          fallbackPool.push(item)
+        }
+      }
+    }
+
+    let pool = recentPool.length >= 12 ? recentPool : recentPool.concat(fallbackPool)
+    if (!pool.length) {
+      // Last-resort fallback to ranking/v2 if search API temporarily fails
+      const rankRes = await biliFetch('https://api.bilibili.com/x/web-interface/ranking/v2?rid=3', true).catch(() => null)
+      const list = Array.isArray(rankRes?.json?.data?.list) ? rankRes.json.data.list : []
+      pool = list.map((v: any) => ({
+        id: String(v.bvid),
+        source: 'bilibili',
+        title: stripHtml(v.title),
+        artist: String(v.owner?.name || 'UP主'),
+        album: String(v.tname || 'B站音乐区'),
+        cover: httpsUrl(v.pic),
+        duration: parseDuration(v.duration),
+      })).filter((t: any) => t.id && t.title)
+    }
+
+    // Shuffle so every refresh surfaces a genuinely fresh order
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp
+    }
+    const tracks = pool.slice(0, 36).map(({ pubdate, ...rest }) => rest)
     return { tracks, playlists: [], charts: [] }
   },
   async newReleases() {
