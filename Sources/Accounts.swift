@@ -157,6 +157,9 @@ struct PreferencesPanel:View{
     @EnvironmentObject var lib:Library
     @State private var checking=false
     @State private var cacheSize=""
+    @State private var aiTesting=false
+    @State private var aiTestResult=""
+    @State private var aiTestOK=false
     @State private var version="内置华为音源 "+SourcePackage.version+"（32 MB 大歌单支持）"
     @Environment(\.dismiss) var dismiss
     var body:some View{
@@ -223,6 +226,62 @@ struct PreferencesPanel:View{
                 }.buttonStyle(ActionStyle())
             }
             .onAppear{ cacheSize=lib.cacheUsageText() }
+            Divider()
+            VStack(alignment:.leading,spacing:10){
+                HStack{
+                    VStack(alignment:.leading,spacing:2){
+                        Text("AI 增强（可选）").font(.system(size:14,weight:.medium))
+                        Text("自定义 OpenAI 兼容接口或本地 Ollama；关闭时保持原生规则解析，零负担").font(.system(size:11.5)).foregroundStyle(secondaryInk).lineLimit(2)
+                    }
+                    Spacer()
+                    Toggle("",isOn:$lib.aiEnabled).labelsHidden().toggleStyle(.switch)
+                }
+                if lib.aiEnabled {
+                    VStack(alignment:.leading,spacing:8){
+                        HStack(spacing:6){
+                            Text("快捷预设：").font(.system(size:11.5)).foregroundStyle(secondaryInk)
+                            Button("DeepSeek"){
+                                lib.aiBaseURL="https://api.deepseek.com/v1"; lib.aiModel="deepseek-chat"; aiTestResult=""
+                            }.buttonStyle(.bordered).controlSize(.small)
+                            Button("本地 Ollama"){
+                                lib.aiBaseURL="http://127.0.0.1:11434/v1"; lib.aiModel="qwen2.5:3b"; lib.aiAPIKey=""; aiTestResult=""
+                            }.buttonStyle(.bordered).controlSize(.small)
+                            Button("OpenAI"){
+                                lib.aiBaseURL="https://api.openai.com/v1"; lib.aiModel="gpt-4o-mini"; aiTestResult=""
+                            }.buttonStyle(.bordered).controlSize(.small)
+                        }
+                        HStack(spacing:8){
+                            Text("接口地址").font(.system(size:12)).foregroundStyle(secondaryInk).frame(width:56,alignment:.leading)
+                            TextField("https://api.deepseek.com/v1",text:$lib.aiBaseURL).textFieldStyle(.roundedBorder).font(.system(size:12))
+                        }
+                        HStack(spacing:8){
+                            Text("模型名称").font(.system(size:12)).foregroundStyle(secondaryInk).frame(width:56,alignment:.leading)
+                            TextField("deepseek-chat",text:$lib.aiModel).textFieldStyle(.roundedBorder).font(.system(size:12))
+                        }
+                        HStack(spacing:8){
+                            Text("API Key").font(.system(size:12)).foregroundStyle(secondaryInk).frame(width:56,alignment:.leading)
+                            SecureField("本地 Ollama 可留空",text:$lib.aiAPIKey).textFieldStyle(.roundedBorder).font(.system(size:12))
+                        }
+                        HStack(spacing:10){
+                            Button(aiTesting ? "测试中…":"测试连接"){
+                                aiTesting=true; aiTestResult=""
+                                let cfg=lib.aiConfig
+                                Task{
+                                    let res=await AIAssistant.testConnection(config:cfg)
+                                    aiTestOK=res.ok; aiTestResult=res.message; aiTesting=false
+                                }
+                            }.buttonStyle(ActionStyle()).disabled(aiTesting)
+                            if !aiTestResult.isEmpty {
+                                Text(aiTestResult).font(.system(size:11.5)).foregroundStyle(aiTestOK ? Color.green : Color.orange).lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .padding(12)
+                    .background(cardBG,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:11,style:.continuous).stroke(subtleBorder,lineWidth:1))
+                }
+            }
             Divider()
             HStack{
                 VStack(alignment:.leading,spacing:3){Text("华为音乐").font(.system(size:14,weight:.semibold));Text(version).font(.caption).foregroundStyle(secondaryInk)}

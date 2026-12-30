@@ -34,6 +34,10 @@ const state = {
   syncHistory: true,
   desktopLyrics: false,
   lyricFont: 'system', // system | songti | kaiti
+  aiEnabled: false,
+  aiBaseURL: 'https://api.deepseek.com/v1',
+  aiAPIKey: '',
+  aiModel: 'deepseek-chat',
   volume: 0.78,
   shuffle: false,
   repeatOne: false,
@@ -168,39 +172,74 @@ function matchScore(origin, cand) {
   return score
 }
 
-function cleanBiliTitle(raw) {
-  let s = String(raw || '')
-  const gm = /《([^》]+)》/.exec(s)
-  if (gm && gm[1].trim()) s = gm[1].trim()
-  s = s.replace(/^\s*(?:[Pp]\d+[\s._-]*|\d{1,3}[\s.、_-]+)/, '')
+function parseBiliMeta(raw) {
+  let s = String(raw || '').trim()
   s = s.replace(/[\[\(（【][^\]\)）】]*[\]\)）】]/g, ' ')
-  for (const n of ['无损音质', '高音质', '动态歌词', '歌词版', '纯享版', '完整版', '官方MV', '官方', 'Hi-Res', 'FLAC', '4K', '1080P', '60帧', 'MV', 'mv', 'Live', 'live', '现场版', '合集', '精选', '100首', '50首']) {
+  const prefixRe = /^\s*(?:第\s*\d+\s*[首集期话][\s._、:-]*|[Pp]\d+[\s._、:-]*|\d{1,3}[\s._、:-]+)/
+  for (let i = 0; i < 4; i++) {
+    const next = s.replace(prefixRe, '')
+    if (next === s) break
+    s = next
+  }
+  for (const n of ['无损音质', '高音质', '动态歌词', '歌词版', '纯享版', '完整版', '官方MV', '官方', 'Hi-Res', 'FLAC', '4K', '1080P', '60帧', 'MV', 'mv', 'Live', 'live', '现场版', '合集', '精选', '100首', '50首', '纯享', '歌词']) {
     s = s.split(n).join(' ')
   }
-  return s.replace(/[\s/_|·•—–-]+/g, ' ').trim() || raw
+  const gm = /《([^》]+)》/.exec(s)
+  if (gm && gm[1].trim()) {
+    const outside = s.replace(gm[0], ' ').replace(/[\s/_|·•—–-]+/g, ' ').trim()
+    return { title: gm[1].trim(), artist: outside || null }
+  }
+  const parts = s.replace(/[–—|]+/g, '-').split('-').map(x => x.trim()).filter(Boolean)
+  if (parts.length >= 2) {
+    return { title: parts[0].replace(/\s+/g, ' '), artist: parts[1].replace(/\s+/g, ' ') }
+  }
+  const clean = s.replace(/[\s/_|·•—–-]+/g, ' ').trim()
+  return { title: clean || raw, artist: null }
 }
 
-function scoreBiliLyric(origin, cleanTitle, cand) {
-  const ct = normStr(cleanTitle)
+function cleanBiliTitle(raw) {
+  return parseBiliMeta(raw).title
+}
+
+function scoreBiliLyric(origin, parsedTitle, parsedArtist, cand) {
+  const ct = normStr(parsedTitle)
+  const ca = normStr(parsedArtist || '')
   const candT = normStr(stripMeta(cand.title))
+  const candA = normStr(String(cand.artist || '').split(/[/&、,，]/)[0])
   if (!ct || !candT) return 0
   let score = 0
-  if (ct === candT) score += 70
-  else if (ct.includes(candT) || candT.includes(ct)) score += 48
-  else return 0
-  const ctx = `${origin.title || ''} ${origin.album || ''}`.toLowerCase()
-  const ca = String(cand.artist || '').split(/[/&、,，]/)[0].trim().toLowerCase()
-  if (ca.length >= 2 && ctx.includes(ca)) score += 35
+  if (ct === candT) score += 100
+  else if (ca && ca === candT) score += 95
+  else if (candT.length >= 2 && ct.length >= 2) {
+    const shorter = Math.min(ct.length, candT.length)
+    const longer = Math.max(ct.length, candT.length)
+    if ((ct.includes(candT) || candT.includes(ct)) && shorter / longer >= 0.6) score += 55
+    else return 0
+  } else {
+    return 0
+  }
+  const ctx = normStr(`${origin.title || ''} ${origin.album || ''}`)
+  if (candA) {
+    if ((ca && (ca === candA || ca.includes(candA) || candA.includes(ca))) || ct === candA) score += 45
+    else if (candA.length >= 2 && ctx.includes(candA)) score += 25
+    else if (ca) score -= 50
+  }
   if (origin.duration > 20 && cand.duration > 20) {
     const diff = Math.abs(origin.duration - cand.duration)
-    if (diff <= 5) score += 25
-    else if (diff <= 15) score += 12
-    else if (diff > 60) score -= 25
+    if (diff <= 5) score += 30
+    else if (diff <= 15) score += 15
+    else if (diff > 35) score -= 40
   }
-  for (const bad of ['dj', 'remix', '翻唱', '伴奏', '纯音乐', 'live', '铃声']) {
-    if (String(cand.title || '').toLowerCase().includes(bad) && !String(origin.title || '').toLowerCase().includes(bad)) score -= 35
+  const lowC = String(cand.title || '').toLowerCase()
+  const lowO = String(origin.title || '').toLowerCase()
+  for (const bad of ['dj', 'remix', '翻唱', '伴奏', '纯音乐', 'live', '铃声', 'cover', '卡拉ok']) {
+    if (lowC.includes(bad) && !lowO.includes(bad)) score -= 45
   }
   return score
+}
+
+function getAIConfig() {
+  return { enabled: Boolean(state.aiEnabled), baseURL: state.aiBaseURL, apiKey: state.aiAPIKey, model: state.aiModel }
 }
 
 let toastTimer = null
@@ -222,6 +261,10 @@ function persistState() {
     syncHistory: state.syncHistory,
     desktopLyrics: state.desktopLyrics,
     lyricFont: state.lyricFont,
+    aiEnabled: state.aiEnabled,
+    aiBaseURL: state.aiBaseURL,
+    aiAPIKey: state.aiAPIKey,
+    aiModel: state.aiModel,
     volume: state.volume,
     likes: state.likes,
     recent: state.recent.slice(0, 80),
@@ -676,26 +719,50 @@ async function loadLyrics(track) {
     lines = res.lyrics || []
   } catch {}
 
-  // Smart Bilibili title-based lyric matching
+  // Smart Bilibili title-based lyric matching (multi-prefix strip + title/artist split + optional AI fallback)
   if (track.source === 'bilibili' && !lines.length) {
-    const cleanT = cleanBiliTitle(track.title)
+    const parsed = parseBiliMeta(track.title)
     const cleanAlb = cleanBiliTitle(track.album || '')
-    const queries = [cleanT]
-    if (cleanAlb && cleanAlb !== cleanT && cleanT.length <= 6) queries.unshift(`${cleanT} ${cleanAlb.slice(0, 8)}`)
-    outer: for (const q of queries) {
+    const queries = []
+    if (parsed.artist) queries.push(`${parsed.title} ${parsed.artist}`)
+    else if (cleanAlb && cleanAlb !== parsed.title && parsed.title.length <= 6) queries.push(`${parsed.title} ${cleanAlb.slice(0, 8)}`)
+    queries.push(parsed.title)
+
+    const bestGlobal = []
+    for (const q of queries) {
       for (const alt of ['netease', 'qq']) {
         try {
           const sr = await window.harbor.request({ source: alt, op: 'search', arg: q })
-          const ranked = (sr.tracks || []).slice(0, 12)
-            .map(c => ({ sc: scoreBiliLyric(track, cleanT, c), c }))
-            .filter(x => x.sc >= 40)
-            .sort((a, b) => b.sc - a.sc)
-          for (const item of ranked.slice(0, 3)) {
-            const lr = await window.harbor.request({ source: alt, op: 'lyrics', arg: item.c.id, track: item.c })
-            if (lr.lyrics && lr.lyrics.length) { lines = lr.lyrics; break outer }
-          }
+          const ranked = (sr.tracks || []).slice(0, 15)
+            .map(c => ({ sc: scoreBiliLyric(track, parsed.title, parsed.artist, c), alt, c }))
+            .filter(x => x.sc >= 70)
+          bestGlobal.push(...ranked)
         } catch {}
       }
+      if (bestGlobal.some(x => x.sc >= 130)) break
+    }
+    const aiCfg = getAIConfig()
+    if (aiCfg.enabled && !bestGlobal.some(x => x.sc >= 120)) {
+      const aiParsed = await window.harbor.aiParseBili({ title: track.title, album: track.album, config: aiCfg }).catch(() => null)
+      if (aiParsed && aiParsed.title) {
+        const aiQ = [aiParsed.title, aiParsed.artist || ''].filter(Boolean).join(' ')
+        for (const alt of ['netease', 'qq']) {
+          try {
+            const sr = await window.harbor.request({ source: alt, op: 'search', arg: aiQ })
+            const ranked = (sr.tracks || []).slice(0, 15)
+              .map(c => ({ sc: scoreBiliLyric(track, aiParsed.title, aiParsed.artist, c), alt, c }))
+              .filter(x => x.sc >= 65)
+            bestGlobal.push(...ranked)
+          } catch {}
+        }
+      }
+    }
+    bestGlobal.sort((a, b) => b.sc - a.sc || (a.alt === 'netease' ? -1 : 1))
+    for (const item of bestGlobal.slice(0, 4)) {
+      try {
+        const lr = await window.harbor.request({ source: item.alt, op: 'lyrics', arg: item.c.id, track: item.c })
+        if (lr.lyrics && lr.lyrics.length) { lines = lr.lyrics; break }
+      } catch {}
     }
   }
 
@@ -1005,20 +1072,38 @@ async function generateMoodMix(presetId = state.moodPreset, note = state.moodNot
   const profile = buildTasteProfile()
   const cleanNote = note.trim()
   const parsed = cleanNote ? parseCustomMood(cleanNote) : null
-  const label = parsed ? parsed.label : preset.title
+  let label = parsed ? parsed.label : preset.title
   const tagPool = parsed ? parsed.kws : preset.tags
-  const tag = tagPool[Math.floor(Math.random() * tagPool.length)]
+  let queryTags = [tagPool[Math.floor(Math.random() * tagPool.length)]]
+  let usedAI = false
 
   state.moodPreset = preset.id
   state.moodLabel = label
   state.moodLoading = true
   renderMain()
 
+  const aiCfg = getAIConfig()
+  if (aiCfg.enabled) {
+    const aiRec = await window.harbor.aiMoodQueries({
+      note: cleanNote,
+      topArtists: profile.topArtists.slice(0, 3),
+      presetTitle: preset.title,
+      config: aiCfg,
+    }).catch(() => null)
+    if (aiRec && Array.isArray(aiRec.queries) && aiRec.queries.length) {
+      label = aiRec.label || label
+      state.moodLabel = label
+      queryTags = aiRec.queries
+      usedAI = true
+    }
+  }
+
   const tastePool = []
   const moodPool = []
   const tasks = []
 
-  for (const svc of ready.slice(0, 2)) {
+  ready.slice(0, 2).forEach((svc, i) => {
+    const tag = queryTags[i % queryTags.length]
     tasks.push((async () => {
       try {
         const sr = await window.harbor.request({ source: svc, op: 'search', arg: tag })
@@ -1031,6 +1116,17 @@ async function generateMoodMix(presetId = state.moodPreset, note = state.moodNot
         if (sr.tracks?.length) moodPool.push(...sr.tracks.sort(() => Math.random() - 0.5).slice(0, 10))
       } catch {}
     })())
+  })
+  if (usedAI && queryTags.length > 2) {
+    queryTags.slice(2, 4).forEach((extraTag, i) => {
+      const svc = ready[(i + 2) % ready.length]
+      tasks.push((async () => {
+        try {
+          const sr = await window.harbor.request({ source: svc, op: 'search', arg: extraTag })
+          if (sr.tracks?.length) moodPool.push(...sr.tracks.sort(() => Math.random() - 0.5).slice(0, 10))
+        } catch {}
+      })())
+    })
   }
 
   const pickedArtists = [...profile.topArtists].sort(() => Math.random() - 0.5).slice(0, 2)
@@ -1068,7 +1164,7 @@ async function generateMoodMix(presetId = state.moodPreset, note = state.moodNot
     if (merged.length < 28 && mi < mClean.length) merged.push(mClean[mi++])
   }
   state.moodTracks = merged
-  state.moodHeadline = pickedArtists.length ? `「${label}」× 你的常听品味` : `「${label}」跨平台精选`
+  state.moodHeadline = (pickedArtists.length ? `「${label}」× 你的常听品味` : `「${label}」跨平台精选`) + (usedAI ? ' · AI 挑选' : '')
   state.moodLoading = false
   renderMain()
 }
@@ -1352,15 +1448,29 @@ function renderMain() {
       window._shownMixes = shown
     }
     if (tracks.length) {
+      const useBiliCards = state.filter === 'bilibili' && p.type === 'home'
       html += `<div class="section-head">
-        <div class="section-title">${p.type === 'home' ? '单曲推荐' : '歌曲列表'}</div>
+        <div class="section-title">${p.type === 'home' ? (useBiliCards ? 'B 站音乐精选推荐' : '单曲推荐') : '歌曲列表'}</div>
         <span class="count-pill">${tracks.length} 首</span>
         <div class="spacer"></div>
         ${p.type === 'recent' ? `<button class="action-btn" id="btn-clear-recent">清空记录</button>` : ''}
         <button class="action-btn strong" id="btn-play-all">▶ 播放全部</button>
-      </div>
-      <div class="song-table-head"><div>歌曲 / 歌手</div><div>专辑</div><div>平台</div><div style="text-align:right">时长</div><div></div></div>
-      <div id="song-list-box">${renderSongRowsHTML(tracks)}</div>`
+      </div>`
+      if (useBiliCards) {
+        html += `<div class="bili-grid" id="bili-card-box">${tracks.map((t, i) => `
+          <div class="bili-card" data-track-idx="${i}">
+            <div class="bili-thumb-wrap">
+              <img src="${esc(thumbUrl(t.cover, 400))}" loading="lazy" />
+              ${t.duration ? `<span class="bili-dur mono">${clock(t.duration)}</span>` : ''}
+            </div>
+            <div class="mix-name">${esc(t.title)}</div>
+            <div class="mix-src">${esc(t.artist)}</div>
+          </div>`).join('')}
+        </div>`
+      } else {
+        html += `<div class="song-table-head"><div>歌曲 / 歌手</div><div>专辑</div><div>平台</div><div style="text-align:right">时长</div><div></div></div>
+        <div id="song-list-box">${renderSongRowsHTML(tracks)}</div>`
+      }
     }
     if (!mixes.length && !tracks.length) {
       html += `<div class="empty-state"><div class="empty-ico">♪</div><div>暂无可显示的歌曲</div></div>`
@@ -1395,6 +1505,13 @@ function renderMain() {
     }
   })
   if ($('song-list-box')) bindSongRows($('song-list-box'), tracks)
+  if ($('bili-card-box')) {
+    $('bili-card-box').querySelectorAll('.bili-card').forEach(card => {
+      const t = tracks[Number(card.dataset.trackIdx)]
+      card.addEventListener('click', () => playTrack(t, tracks))
+      card.addEventListener('contextmenu', (e) => { e.preventDefault(); showTrackContextMenu(e.clientX, e.clientY, t, tracks) })
+    })
+  }
 }
 
 function renderMoodPage(el) {
@@ -1614,6 +1731,27 @@ async function openSettingsModal() {
       <div><div class="setting-title">本地缓存</div><div class="setting-desc" id="set-cache-desc">在线流式播放不存歌曲文件 · 当前封面与网页缓存约 ${mb} MB</div></div>
       <button class="action-btn" id="set-clear-cache">清理缓存</button>
     </div>
+    <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><div class="setting-title">AI 增强（可选）</div><div class="setting-desc">自定义 OpenAI 兼容接口或本地 Ollama；关闭时保持原生规则解析</div></div>
+        <input type="checkbox" id="set-ai-on" ${state.aiEnabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--accent)" />
+      </div>
+      <div id="set-ai-panel" style="display:${state.aiEnabled ? 'flex' : 'none'};flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--card-bg);border:1px solid var(--border)">
+        <div style="display:flex;gap:6px;align-items:center;font-size:11.5px;color:var(--ink-2)">
+          <span>快捷预设：</span>
+          <button class="action-btn" style="height:24px;padding:0 10px;font-size:11px" data-ai-preset="deepseek">DeepSeek</button>
+          <button class="action-btn" style="height:24px;padding:0 10px;font-size:11px" data-ai-preset="ollama">本地 Ollama</button>
+          <button class="action-btn" style="height:24px;padding:0 10px;font-size:11px" data-ai-preset="openai">OpenAI</button>
+        </div>
+        <input id="set-ai-url" value="${esc(state.aiBaseURL)}" placeholder="接口地址，如 https://api.deepseek.com/v1" style="height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--hairline);background:var(--main-bg);color:var(--ink);font-size:12px" />
+        <input id="set-ai-model" value="${esc(state.aiModel)}" placeholder="模型名称，如 deepseek-chat" style="height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--hairline);background:var(--main-bg);color:var(--ink);font-size:12px" />
+        <input id="set-ai-key" type="password" value="${esc(state.aiAPIKey)}" placeholder="API Key（本地 Ollama 可留空）" style="height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--hairline);background:var(--main-bg);color:var(--ink);font-size:12px" />
+        <div style="display:flex;gap:10px;align-items:center">
+          <button class="action-btn" style="height:28px;font-size:12px" id="set-ai-test">测试连接</button>
+          <span id="set-ai-status" style="font-size:11.5px;color:var(--ink-2)"></span>
+        </div>
+      </div>
+    </div>
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px">
       <div style="font-size:13px;color:var(--ink-2)">声屿 SoundHarbor Linux v${ver}</div>
       <div style="display:flex;gap:8px">
@@ -1639,6 +1777,24 @@ async function openSettingsModal() {
     await window.harbor.clearCache()
     $('set-cache-desc').textContent = '已清理完毕 · 当前缓存 0.0 MB'
     notify('已清理本地缓存')
+  }
+  $('set-ai-on').onchange = (e) => { state.aiEnabled = e.target.checked; $('set-ai-panel').style.display = state.aiEnabled ? 'flex' : 'none'; persistState() }
+  $('set-ai-url').oninput = (e) => { state.aiBaseURL = e.target.value; persistState() }
+  $('set-ai-model').oninput = (e) => { state.aiModel = e.target.value; persistState() }
+  $('set-ai-key').oninput = (e) => { state.aiAPIKey = e.target.value; persistState() }
+  $('modal-box').querySelectorAll('[data-ai-preset]').forEach(b => b.onclick = () => {
+    const p = b.dataset.aiPreset
+    if (p === 'deepseek') { state.aiBaseURL = 'https://api.deepseek.com/v1'; state.aiModel = 'deepseek-chat' }
+    else if (p === 'ollama') { state.aiBaseURL = 'http://127.0.0.1:11434/v1'; state.aiModel = 'qwen2.5:3b'; state.aiAPIKey = '' }
+    else if (p === 'openai') { state.aiBaseURL = 'https://api.openai.com/v1'; state.aiModel = 'gpt-4o-mini' }
+    persistState(); openSettingsModal()
+  })
+  $('set-ai-test').onclick = async () => {
+    const stEl = $('set-ai-status')
+    stEl.textContent = '测试中…'; stEl.style.color = 'var(--ink-2)'
+    const res = await window.harbor.aiTest(getAIConfig())
+    stEl.textContent = res?.message || (res?.ok ? '连接成功' : '连接失败')
+    stEl.style.color = res?.ok ? '#16a34a' : '#d97706'
   }
   $('set-check-upd').onclick = async () => {
     notify('正在检查 GitHub 最新版本…')
@@ -1825,6 +1981,10 @@ async function init() {
     syncHistory: saved.syncHistory !== undefined ? saved.syncHistory : true,
     desktopLyrics: Boolean(saved.desktopLyrics),
     lyricFont: saved.lyricFont || 'system',
+    aiEnabled: Boolean(saved.aiEnabled),
+    aiBaseURL: saved.aiBaseURL || 'https://api.deepseek.com/v1',
+    aiAPIKey: saved.aiAPIKey || '',
+    aiModel: saved.aiModel || 'deepseek-chat',
     volume: typeof saved.volume === 'number' ? saved.volume : 0.78,
     likes: saved.likes || [],
     recent: saved.recent || [],

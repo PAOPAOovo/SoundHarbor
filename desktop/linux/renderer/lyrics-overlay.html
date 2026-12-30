@@ -3,47 +3,107 @@
 <head>
 <meta charset="utf-8" />
 <style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
-    margin: 0; padding: 0; width: 100%; height: 100%;
+    width: 100%; height: 100%;
     background: transparent; overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
     user-select: none;
   }
   .pill {
     -webkit-app-region: drag;
+    position: relative;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    height: 64px; margin: 6px 12px; padding: 0 24px;
-    background: rgba(18, 18, 22, 0.72);
-    backdrop-filter: blur(18px);
+    height: 68px; margin: 4px 10px; padding: 0 28px;
+    background: linear-gradient(135deg, rgba(20, 20, 26, 0.72), rgba(30, 24, 30, 0.68));
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.10);
     text-align: center;
+    transition: background 0.22s ease, border-color 0.22s ease;
+  }
+  .pill:hover {
+    background: linear-gradient(135deg, rgba(18, 18, 24, 0.86), rgba(28, 24, 30, 0.84));
+    border-color: rgba(255, 255, 255, 0.24);
+  }
+  .text-block {
+    max-width: 100%;
+    transition: opacity 0.18s ease, transform 0.18s ease;
   }
   .main {
     color: #fff; font-size: 20px; font-weight: 600;
-    letter-spacing: 0.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    max-width: 100%;
-    text-shadow: 0 1px 6px rgba(0,0,0,0.55);
+    letter-spacing: 0.35px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.50);
   }
   .sub {
-    color: rgba(255,255,255,0.68); font-size: 12px; margin-top: 2px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    color: rgba(255, 255, 255, 0.70); font-size: 12px; margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .controls {
+    -webkit-app-region: no-drag;
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    opacity: 0; pointer-events: none; transform: translateY(4px);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    border-radius: 18px;
+  }
+  .pill:hover .controls {
+    opacity: 1; pointer-events: auto; transform: translateY(0);
+  }
+  .pill:hover .text-block {
+    opacity: 0.16; transform: scale(0.97);
+  }
+  .ctrl-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff; font-size: 13px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 0.14s, transform 0.12s;
+  }
+  .ctrl-btn:hover { background: rgba(255, 255, 255, 0.24); transform: scale(1.08); }
+  .ctrl-btn.play {
+    width: 40px; height: 40px; font-size: 15px;
+    background: linear-gradient(135deg, #d9452c, #f06d48);
+    border-color: transparent;
+    box-shadow: 0 4px 14px rgba(217, 69, 44, 0.42);
+  }
+  .ctrl-btn.close {
+    position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+    width: 26px; height: 26px; font-size: 11px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .ctrl-btn.close:hover { background: rgba(239, 68, 68, 0.72); transform: translateY(-50%) scale(1.08); }
 </style>
 </head>
 <body>
   <div class="pill">
-    <div id="main" class="main">声屿 · SoundHarbor</div>
-    <div id="sub" class="sub">拖动可调整桌面歌词位置</div>
+    <div class="text-block">
+      <div id="main" class="main">声屿 · SoundHarbor</div>
+      <div id="sub" class="sub">悬停可切歌 · 拖动调整位置</div>
+    </div>
+    <div class="controls">
+      <button class="ctrl-btn" id="btn-prev" title="上一首">⏮</button>
+      <button class="ctrl-btn play" id="btn-toggle" title="播放 / 暂停">▶</button>
+      <button class="ctrl-btn" id="btn-next" title="下一首">⏭</button>
+      <button class="ctrl-btn close" id="btn-close" title="隐藏桌面歌词">✕</button>
+    </div>
   </div>
   <script>
-    window.harbor.onLyricsUpdate(({ text, sub }) => {
+    window.harbor.onLyricsUpdate(({ text, sub, playing }) => {
       document.getElementById('main').textContent = text || '声屿 · SoundHarbor'
       const subEl = document.getElementById('sub')
       subEl.textContent = sub || ''
       subEl.style.display = sub ? 'block' : 'none'
+      document.getElementById('btn-toggle').textContent = playing ? '❚❚' : '▶'
     })
+    const send = (act) => window.harbor.sendOverlayAction && window.harbor.sendOverlayAction(act)
+    document.getElementById('btn-prev').onclick = () => send('prev')
+    document.getElementById('btn-toggle').onclick = () => send('toggle')
+    document.getElementById('btn-next').onclick = () => send('next')
+    document.getElementById('btn-close').onclick = () => send('toggleLyrics')
   </script>
 </body>
 </html>

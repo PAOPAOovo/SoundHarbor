@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, screen, session, shell, nativeImage, nativeTheme } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, screen, session, shell, nativeImage } = require('electron')
 const { fork, spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
@@ -129,44 +129,16 @@ function getHuawei() {
   return huawei
 }
 
-const integratedTitlebar = process.platform === 'win32'
-const titlebarHeight = 60
-let immersiveTitlebar = false
-
-function titlebarColors() {
-  return {
-    color: '#00000000',
-    symbolColor: nativeTheme.shouldUseDarkColors || immersiveTitlebar ? '#f5f5f7' : '#252526',
-    height: titlebarHeight,
-  }
-}
-
-if (integratedTitlebar) {
-  nativeTheme.on('updated', () => {
-    if (!mainWin || mainWin.isDestroyed()) return
-    mainWin.setTitleBarOverlay(titlebarColors())
-    mainWin.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141416' : '#faf9f7')
-  })
-  ipcMain.on('window:immersive', (event, immersive) => {
-    if (!mainWin || event.sender !== mainWin.webContents ||
-        event.senderFrame !== mainWin.webContents.mainFrame || typeof immersive !== 'boolean') return
-    immersiveTitlebar = immersive
-    mainWin.setTitleBarOverlay(titlebarColors())
-  })
-}
-
 function createMainWindow() {
   const iconPath = path.join(__dirname, 'assets', 'icon.png')
-  immersiveTitlebar = false
   mainWin = new BrowserWindow({
-    ...(integratedTitlebar ? { titleBarStyle: 'hidden', titleBarOverlay: titlebarColors() } : {}),
     width: 1200,
     height: 780,
     minWidth: 960,
     minHeight: 640,
     title: '声屿 · SoundHarbor',
     icon: iconPath,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141416' : '#faf9f7',
+    backgroundColor: '#faf9f7',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -344,6 +316,11 @@ ipcMain.handle('state:save', async (_e, data) => {
   } catch { return false }
 })
 
+ipcMain.on('overlay:action', (_e, action) => {
+  if (['toggle', 'prev', 'next', 'toggleLyrics'].includes(action)) {
+    mainWin?.webContents.send('tray:action', action)
+  }
+})
 ipcMain.handle('lyrics:overlay', async (_e, { enabled, text, sub, playing }) => {
   ensureLyricsOverlay(Boolean(enabled))
   if (enabled && lyricsWin && !lyricsWin.isDestroyed()) {
@@ -475,3 +452,8 @@ ipcMain.handle('bili:setCookies', async (_e, cookies) => {
   }
   return true
 })
+
+const aiAssistant = require('./ai-assistant')
+ipcMain.handle('ai:test', async (_e, config) => aiAssistant.testConnection(config))
+ipcMain.handle('ai:parseBili', async (_e, { title, album, config }) => aiAssistant.parseBiliTrack(title, album, config))
+ipcMain.handle('ai:moodQueries', async (_e, { note, topArtists, presetTitle, config }) => aiAssistant.recommendMoodQueries(note, topArtists, presetTitle, config))

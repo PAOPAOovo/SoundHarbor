@@ -1,7 +1,7 @@
 {
   "name": "soundharbor-linux",
   "productName": "SoundHarbor",
-  "version": "1.0.8",
+  "version": "2.0.0",
   "description": "Native-grade multi-platform music manager & player for Linux (NetEase, QQ, Huawei, Kugou, Kuwo, Bilibili & Apple Music)",
   "homepage": "https://github.com/PAOPAOovo/SoundHarbor",
   "author": "PAOPAOovo",
@@ -18,14 +18,16 @@
   "build": {
     "appId": "org.soundharbor.linux",
     "productName": "SoundHarbor",
+    "electronLanguages": ["zh-CN", "zh-TW", "en-US"],
     "copyright": "SoundHarbor · GPL-3.0-only",
     "directories": {
-      "output": "../../dist/linux"
+      "output": "../../outputs/linux"
     },
     "files": [
       "main.js",
       "preload.js",
       "huawei-rpc.js",
+      "ai-assistant.js",
       "renderer/**/*",
       "assets/**/*",
       "bin/catalog.cjs"

@@ -207,6 +207,27 @@ html, body {
 }
 .mix-src { font-size: 11px; color: var(--ink-2); margin-top: 4px; display: flex; align-items: center; gap: 5px; }
 
+/* Bilibili Large Card Grid */
+.bili-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px; margin-bottom: 24px;
+}
+.bili-card {
+  padding: 8px; border-radius: 14px; cursor: pointer;
+  border: 1px solid transparent; transition: background 0.14s, border-color 0.14s, transform 0.14s;
+}
+.bili-card:hover { background: var(--card-bg); border-color: var(--border); transform: translateY(-2px); }
+.bili-thumb-wrap {
+  width: 100%; aspect-ratio: 16 / 10; border-radius: 11px; overflow: hidden;
+  background: var(--selected-bg); margin-bottom: 8px; position: relative;
+}
+.bili-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bili-dur {
+  position: absolute; right: 7px; bottom: 7px;
+  background: rgba(0,0,0,0.68); color: #fff; font-size: 10.5px; font-weight: 600;
+  padding: 2px 6px; border-radius: 6px;
+}
+
 /* Song List */
 .song-table-head {
   display: grid; grid-template-columns: 1fr 22% 96px 52px 96px;

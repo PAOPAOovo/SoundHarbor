@@ -226,22 +226,35 @@ export const bilibiliProvider: any = {
         hasMore: false,
       }
     }
-    const page = Math.floor(offset / 20) + 1
-    const { json } = await biliFetch(
-      `https://api.bilibili.com/x/v3/fav/resource/list?media_id=${encodeURIComponent(id)}&pn=${page}&ps=20`,
-      true
-    )
-    const medias = json?.data?.medias || []
-    const tracks = medias.filter((m: any) => m.bvid && m.title && m.title !== '已失效视频').map((m: any) => ({
-      id: String(m.bvid),
-      source: 'bilibili',
-      title: stripHtml(m.title),
-      artist: String(m.upper?.name || 'UP主'),
-      album: 'B站收藏夹',
-      cover: httpsUrl(m.cover),
-      duration: parseDuration(m.duration),
-    }))
-    return { tracks, hasMore: Boolean(json?.data?.has_more) }
+    // Auto-paginate Bilibili favorite folder so users see all tracks (not capped at 20 or stuck on deleted videos)
+    const maxPages = 25
+    const startPage = Math.floor(offset / 20) + 1
+    const allTracks: any[] = []
+    let hasMore = false
+    for (let pn = startPage; pn < startPage + maxPages; pn++) {
+      const { json } = await biliFetch(
+        `https://api.bilibili.com/x/v3/fav/resource/list?media_id=${encodeURIComponent(id)}&pn=${pn}&ps=20`,
+        true
+      )
+      const medias = json?.data?.medias || []
+      if (!medias.length) { hasMore = false; break }
+      for (const m of medias) {
+        if (m.bvid && m.title && m.title !== '已失效视频') {
+          allTracks.push({
+            id: String(m.bvid),
+            source: 'bilibili',
+            title: stripHtml(m.title),
+            artist: String(m.upper?.name || 'UP主'),
+            album: 'B站收藏夹',
+            cover: httpsUrl(m.cover),
+            duration: parseDuration(m.duration),
+          })
+        }
+      }
+      hasMore = Boolean(json?.data?.has_more)
+      if (!hasMore) break
+    }
+    return { tracks: allTracks, hasMore }
   },
   async songSource(rawId: string) {
     const [bvid, explicitCid] = String(rawId).split(':')

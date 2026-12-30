@@ -1,5 +1,4 @@
 :root {
-  color-scheme: light dark;
   --accent: #d9452c;
   --accent-soft: #fdece8;
   --record: #e64a2e;
@@ -207,6 +206,27 @@ html, body {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .mix-src { font-size: 11px; color: var(--ink-2); margin-top: 4px; display: flex; align-items: center; gap: 5px; }
+
+/* Bilibili Large Card Grid */
+.bili-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px; margin-bottom: 24px;
+}
+.bili-card {
+  padding: 8px; border-radius: 14px; cursor: pointer;
+  border: 1px solid transparent; transition: background 0.14s, border-color 0.14s, transform 0.14s;
+}
+.bili-card:hover { background: var(--card-bg); border-color: var(--border); transform: translateY(-2px); }
+.bili-thumb-wrap {
+  width: 100%; aspect-ratio: 16 / 10; border-radius: 11px; overflow: hidden;
+  background: var(--selected-bg); margin-bottom: 8px; position: relative;
+}
+.bili-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bili-dur {
+  position: absolute; right: 7px; bottom: 7px;
+  background: rgba(0,0,0,0.68); color: #fff; font-size: 10.5px; font-weight: 600;
+  padding: 2px 6px; border-radius: 6px;
+}
 
 /* Song List */
 .song-table-head {
@@ -601,38 +621,4 @@ html, body {
   width: 60px; height: 60px; border-radius: 50%;
   background: var(--accent-soft); color: var(--accent);
   display: flex; align-items: center; justify-content: center; font-size: 24px;
-}
-
-/* Keep the native Windows caption controls in the search row. The system
-   reports their occupied width in CSS pixels, including display scaling. */
-.integrated-titlebar {
-  --caption-width: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 150px))));
-}
-.integrated-titlebar .topbar {
-  padding-inline-end: calc(var(--caption-width) + 14px);
-}
-.integrated-titlebar .brand,
-.integrated-titlebar .topbar,
-.integrated-titlebar .np-topbar {
-  -webkit-app-region: drag;
-}
-.integrated-titlebar .topbar button,
-.integrated-titlebar .search-box,
-.integrated-titlebar .np-topbar button {
-  -webkit-app-region: no-drag;
-}
-.integrated-titlebar .topbar-right {
-  flex-shrink: 0;
-}
-.integrated-titlebar .search-box,
-.integrated-titlebar .search-box input {
-  min-width: 0;
-}
-.integrated-titlebar .np-topbar {
-  padding-inline-end: calc(var(--caption-width) + 18px);
-}
-.integrated-titlebar .content-scroll,
-.integrated-titlebar .nav-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--ink-2) 50%, transparent) transparent;
 }

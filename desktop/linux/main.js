@@ -272,6 +272,11 @@ ipcMain.handle('state:save', async (_e, data) => {
   } catch { return false }
 })
 
+ipcMain.on('overlay:action', (_e, action) => {
+  if (['toggle', 'prev', 'next', 'toggleLyrics'].includes(action)) {
+    mainWin?.webContents.send('tray:action', action)
+  }
+})
 ipcMain.handle('lyrics:overlay', async (_e, { enabled, text, sub, playing }) => {
   ensureLyricsOverlay(Boolean(enabled))
   if (enabled && lyricsWin && !lyricsWin.isDestroyed()) {
@@ -330,3 +335,8 @@ ipcMain.handle('bili:setCookies', async (_e, cookies) => {
   }
   return true
 })
+
+const aiAssistant = require('./ai-assistant')
+ipcMain.handle('ai:test', async (_e, config) => aiAssistant.testConnection(config))
+ipcMain.handle('ai:parseBili', async (_e, { title, album, config }) => aiAssistant.parseBiliTrack(title, album, config))
+ipcMain.handle('ai:moodQueries', async (_e, { note, topArtists, presetTitle, config }) => aiAssistant.recommendMoodQueries(note, topArtists, presetTitle, config))

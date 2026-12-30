@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('harbor', {
   saveState: (data) => ipcRenderer.invoke('state:save', data),
   updateLyricsOverlay: (payload) => ipcRenderer.invoke('lyrics:overlay', payload),
   onLyricsUpdate: (cb) => ipcRenderer.on('lyrics:update', (_e, data) => cb(data)),
+  sendOverlayAction: (action) => ipcRenderer.send('overlay:action', action),
   onTrayAction: (cb) => ipcRenderer.on('tray:action', (_e, action) => cb(action)),
   getCacheSize: () => ipcRenderer.invoke('cache:size'),
   clearCache: () => ipcRenderer.invoke('cache:clear'),
@@ -13,4 +14,7 @@ contextBridge.exposeInMainWorld('harbor', {
   checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   setBiliCookies: (cookies) => ipcRenderer.invoke('bili:setCookies', cookies),
+  aiTest: (config) => ipcRenderer.invoke('ai:test', config),
+  aiParseBili: (payload) => ipcRenderer.invoke('ai:parseBili', payload),
+  aiMoodQueries: (payload) => ipcRenderer.invoke('ai:moodQueries', payload),
 })

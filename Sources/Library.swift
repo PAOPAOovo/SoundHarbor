@@ -213,23 +213,42 @@ func clock(_ sec:Double)->String {
         moodLoading = true
         let custom = customNote.trimmingCharacters(in:.whitespacesAndNewlines)
         let parsed = custom.isEmpty ? nil : TasteProfile.parseCustomMood(custom)
-        let moodLabel = parsed?.label ?? preset.title
-        let moodTags = parsed?.keywords ?? preset.searchTags
-        let pickedTag = moodTags.randomElement() ?? preset.searchTags[0]
+        let fallbackLabel = parsed?.label ?? preset.title
+        let fallbackTags = parsed?.keywords ?? preset.searchTags
         let topArtists = Array(profile.topArtists.shuffled().prefix(3))
         let recentKeys = profile.recentKeys
+        let activeAIConfig = aiConfig
 
         moodTask = Task {
             defer { moodLoading = false }
+            var moodLabel = fallbackLabel
+            var usedAI = false
+            var queryTags = [fallbackTags.randomElement() ?? preset.searchTags[0]]
+
+            // Optional AI enhancement: only called when user explicitly enabled & configured it
+            if activeAIConfig.isReady,
+               let aiRec = await AIAssistant.recommendMoodQueries(
+                   note: custom,
+                   topArtists: topArtists,
+                   presetTitle: preset.title,
+                   config: activeAIConfig
+               ) {
+                moodLabel = aiRec.label
+                queryTags = aiRec.queries
+                usedAI = true
+            }
+            guard !Task.isCancelled else { return }
+
             var tastePool = [Track]()
             var moodPool = [Track]()
 
             await withTaskGroup(of:([Track], Bool).self) { group in
                 // 1) Mood discovery across up to 2 ready platforms (curated playlist + mood search)
-                for svc in ready.prefix(2) {
+                for (i, svc) in ready.prefix(2).enumerated() {
+                    let qTag = queryTags[i % queryTags.count]
                     group.addTask {
                         var found = [Track]()
-                        if let res = try? await self.catalog.request(svc, "search", pickedTag) {
+                        if let res = try? await self.catalog.request(svc, "search", qTag) {
                             if let pl = res.playlists?.prefix(4).randomElement(),
                                let plTracks = try? await self.catalog.request(svc, "playlist", pl.id).tracks,
                                !plTracks.isEmpty {
@@ -240,6 +259,21 @@ func clock(_ sec:Double)->String {
                             }
                         }
                         return (found, false)
+                    }
+                }
+                // If AI returned extra targeted song/style queries, run them too
+                if usedAI && queryTags.count > 2 {
+                    for extraIdx in 2..<min(4, queryTags.count) {
+                        let svc = ready[extraIdx % ready.count]
+                        let qTag = queryTags[extraIdx]
+                        group.addTask {
+                            var found = [Track]()
+                            if let res = try? await self.catalog.request(svc, "search", qTag),
+                               let sTracks = res.tracks, !sTracks.isEmpty {
+                                found.append(contentsOf: sTracks.shuffled().prefix(10))
+                            }
+                            return (found, false)
+                        }
                     }
                 }
 
@@ -300,9 +334,10 @@ func clock(_ sec:Double)->String {
             }
 
             moodTracks = merged
-            moodHeadline = topArtists.isEmpty
+            let suffix = usedAI ? " · AI 挑选" : ""
+            moodHeadline = (topArtists.isEmpty
                 ? "「\(moodLabel)」跨平台精选"
-                : "「\(moodLabel)」× 你的常听品味"
+                : "「\(moodLabel)」× 你的常听品味") + suffix
         }
     }
     @Published var quality="exhigh"
@@ -310,6 +345,11 @@ func clock(_ sec:Double)->String {
     @Published var syncHistory=true {didSet{prefs.set(syncHistory,forKey:"syncHistory")}}
     @Published var menuBarLyrics=true {didSet{prefs.set(menuBarLyrics,forKey:"menuBarLyrics");menuBar.setEnabled(menuBarLyrics)}}
     @Published var lyricFont:LyricFontStyle = .system {didSet{prefs.set(lyricFont.rawValue,forKey:"lyricFont-v2")}}
+    @Published var aiEnabled=false {didSet{prefs.set(aiEnabled,forKey:"ai-enabled-v1")}}
+    @Published var aiBaseURL="https://api.deepseek.com/v1" {didSet{prefs.set(aiBaseURL,forKey:"ai-base-url-v1")}}
+    @Published var aiAPIKey="" {didSet{prefs.set(aiAPIKey,forKey:"ai-api-key-v1")}}
+    @Published var aiModel="deepseek-chat" {didSet{prefs.set(aiModel,forKey:"ai-model-v1")}}
+    var aiConfig:AIConfig { AIConfig(enabled:aiEnabled, baseURL:aiBaseURL, apiKey:aiAPIKey, model:aiModel) }
     let menuBar=MenuBarLyrics()
     @Published var mixingBadge=""
     @Published var volume=0.78 {didSet{if !crossfadeActive{player.volume=Float(volume)};prefs.set(volume,forKey:"volume")}}
@@ -375,6 +415,10 @@ func clock(_ sec:Double)->String {
             if prefs.object(forKey:"syncHistory") != nil {syncHistory=prefs.bool(forKey:"syncHistory")}
             if prefs.object(forKey:"menuBarLyrics") != nil {menuBarLyrics=prefs.bool(forKey:"menuBarLyrics")}
             if let raw=prefs.string(forKey:"lyricFont-v2"),let lf=LyricFontStyle(rawValue:raw){lyricFont=lf}
+            if prefs.object(forKey:"ai-enabled-v1") != nil {aiEnabled=prefs.bool(forKey:"ai-enabled-v1")}
+            if let v=prefs.string(forKey:"ai-base-url-v1"),!v.isEmpty{aiBaseURL=v}
+            if let v=prefs.string(forKey:"ai-api-key-v1"){aiAPIKey=v}
+            if let v=prefs.string(forKey:"ai-model-v1"),!v.isEmpty{aiModel=v}
             if let dict=prefs.dictionary(forKey:"lyric-offsets-v1") as? [String:Double]{lyricOffsets=dict}
             kuwoEnabled=prefs.bool(forKey:"kuwo-v1")
             appleWebEnabled=prefs.bool(forKey:"apple-web-v1")
@@ -809,51 +853,113 @@ func clock(_ sec:Double)->String {
             prefs.set(lyricOffsets, forKey:"lyric-offsets-v1")
         }
     }
-    private static func cleanBiliTitle(_ raw:String) -> String {
-        var s = raw
-        // If 《歌名》 is present, prefer the content inside guillemets
-        if let r1 = s.range(of:"《"), let r2 = s.range(of:"》", range:r1.upperBound..<s.endIndex) {
-            let inner = String(s[r1.upperBound..<r2.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
-            if inner.count >= 1 { s = inner }
-        }
-        // Strip leading P1 / P12 / 01. / 12、
-        s = s.replacingOccurrences(of:#"^\s*(?:[Pp]\d+[\s._-]*|\d{1,3}[\s.、_-]+)"#, with:"", options:.regularExpression)
+    private static func parseBiliMeta(_ raw:String) -> (title:String, artist:String?) {
+        var s = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        var detectedArtist:String?
+
         // Strip bracketed metadata 【...】 [...] (...) （...）
         s = s.replacingOccurrences(of:#"[\[\(（【][^\]\)）】]*[\]\)）】]"#, with:" ", options:.regularExpression)
+
+        // Repeatedly strip leading track/part prefixes: "P3 ", "003. ", "03、", "第3首 "
+        let prefixPattern = #"^\s*(?:第\s*\d+\s*[首集期话][\s._、:-]*|[Pp]\d+[\s._、:-]*|\d{1,3}[\s._、:-]+)"#
+        for _ in 0..<4 {
+            let next = s.replacingOccurrences(of:prefixPattern, with:"", options:.regularExpression)
+            if next == s { break }
+            s = next
+        }
+
         // Strip common video noise words
-        for noise in ["无损音质","高音质","动态歌词","歌词版","纯享版","完整版","官方MV","官方","Hi-Res","FLAC","4K","1080P","60帧","MV","mv","Live","live","现场版","合集","精选","100首","50首"] {
+        for noise in ["无损音质","高音质","动态歌词","歌词版","纯享版","完整版","官方MV","官方","Hi-Res","FLAC","4K","1080P","60帧","MV","mv","Live","live","现场版","合集","精选","100首","50首","纯享","歌词"] {
             s = s.replacingOccurrences(of:noise, with:" ")
         }
+
+        // If 《歌名》 is present, prefer inside guillemets as title and remainder as artist hint
+        if let r1 = s.range(of:"《"), let r2 = s.range(of:"》", range:r1.upperBound..<s.endIndex) {
+            let inner = String(s[r1.upperBound..<r2.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
+            var outside = s
+            outside.removeSubrange(r1.lowerBound..<r2.upperBound)
+            outside = outside.replacingOccurrences(of:#"[\s/_|·•—–-]+"#, with:" ", options:.regularExpression)
+                .trimmingCharacters(in:.whitespacesAndNewlines)
+            if !inner.isEmpty {
+                return (inner, outside.isEmpty ? nil : outside)
+            }
+        }
+
+        // Split on common "歌名 - 歌手" or "歌手 - 歌名" separators
+        let parts = s.replacingOccurrences(of:#"[–—|]+"#, with:"-", options:.regularExpression)
+            .components(separatedBy:"-")
+            .map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if parts.count >= 2 {
+            // Usually parts[0] is title, parts[1] is artist (e.g. "稻香-周杰伦")
+            let p0 = parts[0].replacingOccurrences(of:#"\s+"#, with:" ", options:.regularExpression)
+            let p1 = parts[1].replacingOccurrences(of:#"\s+"#, with:" ", options:.regularExpression)
+            detectedArtist = p1
+            return (p0, detectedArtist)
+        }
+
         s = s.replacingOccurrences(of:#"[\s/_|·•—–-]+"#, with:" ", options:.regularExpression)
             .trimmingCharacters(in:.whitespacesAndNewlines)
-        return s.isEmpty ? raw : s
+        return (s.isEmpty ? raw : s, detectedArtist)
     }
-    private static func scoreBiliLyricCandidate(origin:Track, cleanTitle:String, candidate:Track) -> Int {
-        let ct = cleanTitle.lowercased().filter { $0.isLetter || $0.isNumber }
-        let candT = stripMeta(candidate.title).lowercased().filter { $0.isLetter || $0.isNumber }
+    private static func cleanBiliTitle(_ raw:String) -> String {
+        parseBiliMeta(raw).title
+    }
+    private static func scoreBiliLyricCandidate(origin:Track, parsedTitle:String, parsedArtist:String?, candidate:Track) -> Int {
+        let tNorm = { (v:String) in v.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let ct = tNorm(parsedTitle)
+        let ca = parsedArtist.map(tNorm) ?? ""
+        let candT = tNorm(stripMeta(candidate.title))
+        let candArtistRaw = (candidate.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first ?? candidate.artist)
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        let candA = tNorm(candArtistRaw)
         guard !ct.isEmpty, !candT.isEmpty else { return 0 }
+
+        // Support both "歌名-歌手" and reversed "歌手-歌名"
         var score = 0
-        if ct == candT { score += 70 }
-        else if ct.contains(candT) || candT.contains(ct) { score += 48 }
-        else { return 0 }
+        if ct == candT {
+            score += 100
+        } else if !ca.isEmpty && ca == candT {
+            score += 95
+        } else if candT.count >= 2 && ct.count >= 2 {
+            let shorter = min(ct.count, candT.count)
+            let longer = max(ct.count, candT.count)
+            if (ct.contains(candT) || candT.contains(ct)) && Double(shorter) / Double(longer) >= 0.6 {
+                score += 55
+            } else {
+                return 0
+            }
+        } else {
+            return 0
+        }
 
-        // Check if candidate's artist appears in Bilibili video title or collection album name
-        let context = (origin.title + " " + (origin.album ?? "")).lowercased()
-        let candArtist = (candidate.artist.components(separatedBy:CharacterSet(charactersIn:"/&、,，")).first ?? candidate.artist)
-            .trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
-        if candArtist.count >= 2 && context.contains(candArtist) { score += 35 }
+        // Artist match against parsed artist, reversed title slot, or album/title context
+        let context = tNorm((origin.title) + " " + (origin.album ?? ""))
+        if !candA.isEmpty {
+            if (!ca.isEmpty && (ca == candA || ca.contains(candA) || candA.contains(ca))) ||
+               (ct == candA) {
+                score += 45
+            } else if candA.count >= 2 && context.contains(candA) {
+                score += 25
+            } else if !ca.isEmpty {
+                // Artist explicitly specified in B站 title and does NOT match candidate
+                score -= 50
+            }
+        }
 
-        // Duration similarity bonus
+        // Duration similarity check
         if let d1 = origin.duration, let d2 = candidate.duration, d1 > 20, d2 > 20 {
             let diff = abs(d1 - d2)
-            if diff <= 5 { score += 25 }
-            else if diff <= 15 { score += 12 }
-            else if diff > 60 { score -= 25 }
+            if diff <= 5 { score += 30 }
+            else if diff <= 15 { score += 15 }
+            else if diff > 35 { score -= 40 }
         }
+
         // Prefer studio versions over covers/DJ/remix
         let lowerCand = candidate.title.lowercased()
-        for bad in ["dj","remix","翻唱","伴奏","纯音乐","live","铃声"] {
-            if lowerCand.contains(bad) && !origin.title.lowercased().contains(bad) { score -= 35 }
+        let lowerOrig = origin.title.lowercased()
+        for bad in ["dj","remix","翻唱","伴奏","纯音乐","live","铃声","cover","卡拉ok"] {
+            if lowerCand.contains(bad) && !lowerOrig.contains(bad) { score -= 45 }
         }
         return score
     }
@@ -895,30 +1001,52 @@ func clock(_ sec:Double)->String {
             do{
                 var lines=(try? await catalog.request(t.source,"lyrics",t.id,track:t).lyrics) ?? []
                 try Task.checkCancellation()
-                // Smart Bilibili title-based lyric matching (ignores UP主 uploader name, uses cleaned title + album artist hint)
+                // Smart Bilibili title-based lyric matching (parses P3 / 003. / 歌名-歌手 accurately, ignores UP主 name)
                 if t.source == .bilibili && lines.isEmpty {
-                    let cleanTitle = Self.cleanBiliTitle(t.title)
+                    let parsed = Self.parseBiliMeta(t.title)
                     let albumClean = Self.cleanBiliTitle(t.album ?? "")
-                    // Try clean title first, then clean title + short album hint if needed
-                    var queries = [cleanTitle]
-                    if !albumClean.isEmpty && albumClean != cleanTitle && cleanTitle.count <= 6 {
-                        queries.insert(cleanTitle + " " + String(albumClean.prefix(8)), at:0)
+                    var queries = [String]()
+                    if let artist = parsed.artist, !artist.isEmpty {
+                        queries.append("\(parsed.title) \(artist)")
+                    } else if !albumClean.isEmpty && albumClean != parsed.title && parsed.title.count <= 6 {
+                        queries.append("\(parsed.title) \(String(albumClean.prefix(8)))")
                     }
-                    outer: for q in queries {
+                    queries.append(parsed.title)
+
+                    var bestGlobal:[(score:Int, service:Service, track:Track)] = []
+                    for q in queries {
                         for alt in [Service.netease, .qq] {
                             if let hits = try? await catalog.request(alt, "search", q).tracks, !hits.isEmpty {
-                                let ranked = hits.prefix(12)
-                                    .map { (Self.scoreBiliLyricCandidate(origin:t, cleanTitle:cleanTitle, candidate:$0), $0) }
-                                    .filter { $0.0 >= 40 }
-                                    .sorted { $0.0 > $1.0 }
-                                for (_, best) in ranked.prefix(3) {
-                                    if let altLines = try? await catalog.request(alt, "lyrics", best.id, track:best).lyrics,
-                                       !altLines.isEmpty {
-                                        lines = altLines
-                                        break outer
-                                    }
-                                }
+                                let ranked = hits.prefix(15)
+                                    .map { (score:Self.scoreBiliLyricCandidate(origin:t, parsedTitle:parsed.title, parsedArtist:parsed.artist, candidate:$0), service:alt, track:$0) }
+                                    .filter { $0.score >= 70 }
+                                bestGlobal.append(contentsOf:ranked)
                             }
+                        }
+                        if bestGlobal.contains(where:{ $0.score >= 130 }) { break }
+                    }
+                    // Optional AI fallback: only triggered when enabled AND rule-based parser didn't find a confident match
+                    if aiConfig.isReady && !bestGlobal.contains(where:{ $0.score >= 120 }),
+                       let aiParsed = await AIAssistant.parseBiliTrack(title:t.title, album:t.album, config:aiConfig) {
+                        let aiQ = [aiParsed.title, aiParsed.artist ?? ""].filter{ !$0.isEmpty }.joined(separator:" ")
+                        for alt in [Service.netease, .qq] {
+                            if let hits = try? await catalog.request(alt, "search", aiQ).tracks, !hits.isEmpty {
+                                let ranked = hits.prefix(15)
+                                    .map { (score:Self.scoreBiliLyricCandidate(origin:t, parsedTitle:aiParsed.title, parsedArtist:aiParsed.artist, candidate:$0), service:alt, track:$0) }
+                                    .filter { $0.score >= 65 }
+                                bestGlobal.append(contentsOf:ranked)
+                            }
+                        }
+                    }
+                    bestGlobal.sort { lhs, rhs in
+                        if lhs.score != rhs.score { return lhs.score > rhs.score }
+                        return lhs.service == .netease && rhs.service != .netease
+                    }
+                    for item in bestGlobal.prefix(4) {
+                        if let altLines = try? await catalog.request(item.service, "lyrics", item.track.id, track:item.track).lyrics,
+                           !altLines.isEmpty {
+                            lines = altLines
+                            break
                         }
                     }
                 }
